@@ -1,5 +1,8 @@
 name: Review upstream changes
 on:
+  push:
+    branches: [release/orangepi]
+    paths: [.github/workflows/sync-upstream.yml]
   schedule:
     - cron: '37 10 * * *'
   workflow_dispatch:

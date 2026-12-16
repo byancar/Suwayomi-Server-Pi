@@ -2,6 +2,9 @@ name: Package Suwayomi for Orange Pi
 
 on:
   push:
+    paths-ignore:
+      - .github/workflows/sync-upstream.yml
+      - .github/workflows/release_orangepi.yml
     branches:
       - release/orangepi
 
