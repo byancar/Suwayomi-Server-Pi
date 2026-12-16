@@ -148,7 +148,7 @@ The Dockerfile linked above also does this.
 
 The `release/orangepi` branch builds a Debian package for 64-bit Orange Pi systems, including Debian, Ubuntu, and Armbian. On the Orange Pi, run `dpkg --print-architecture` and check that it prints `arm64`.
 
-Open the latest successful [Orange Pi build](https://github.com/byancar/Suwayomi-Server/actions/workflows/release_orangepi.yml?query=branch%3Arelease%2Forangepi). In **Artifacts**, download `suwayomi-server-orangepi-arm64`, unzip it, and verify the package from the extracted directory.
+Open the latest successful [Orange Pi build](https://github.com/byancar/Suwayomi-Server-Pi/actions/workflows/release_orangepi.yml?query=branch%3Arelease%2Forangepi). In **Artifacts**, download `suwayomi-server-orangepi-arm64`, unzip it, and verify the package from the extracted directory.
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -172,7 +172,7 @@ If FlareSolverr returns a browser preview for a JSON endpoint, the server valida
 
 #### Run the Orange Pi build with Docker
 
-Use the [public ARM64 images](https://github.com/byancar/Suwayomi-Server/pkgs/container/suwayomi-server) on an Orange Pi 4 Pro running 64-bit Linux. Compose pulls the server and WebUI together. The Debian package is only needed for a native installation.
+Use the [public ARM64 images](https://github.com/byancar/Suwayomi-Server-Pi/pkgs/container/suwayomi-server-pi) on an Orange Pi 4 Pro running 64-bit Linux. Compose pulls the server and WebUI together. The Debian package is only needed for a native installation.
 
 | Image | Rolling tag | Pinned example |
 | --- | --- | --- |
@@ -184,8 +184,8 @@ Both [v2.4.2518 ARM64 builds](https://github.com/byancar/Suwayomi-Server/actions
 For a fresh install, run the following in Bash with Git, curl and Docker Compose v2 installed. Use the account that will own the data.
 
 ```bash
-git clone --single-branch -b release/orangepi https://github.com/byancar/Suwayomi-Server.git
-cd Suwayomi-Server/orangepi
+git clone --single-branch -b release/orangepi https://github.com/byancar/Suwayomi-Server-Pi.git
+cd Suwayomi-Server-Pi/orangepi
 mkdir -p data/{downloads,backups,local,tmp}
 printf 'PUID=%s\nPGID=%s\n' "$(id -u)" "$(id -g)" > .env
 docker compose up -d

@@ -115,7 +115,7 @@ jobs:
       matrix:
         variant: [lite, full]
     env:
-      IMAGE: ghcr.io/byancar/suwayomi-server
+      IMAGE: ghcr.io/byancar/suwayomi-server-pi
       TAG: ${{ matrix.variant == 'lite' && 'orangepi' || 'orangepi-full' }}
     steps:
       - uses: actions/download-artifact@v8

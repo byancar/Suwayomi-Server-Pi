@@ -1,6 +1,6 @@
 services:
   suwayomi:
-    image: ghcr.io/byancar/suwayomi-server:${TAG:-orangepi}
+    image: ghcr.io/byancar/suwayomi-server-pi:${TAG:-orangepi}
     platform: linux/arm64
     init: true
     restart: unless-stopped
