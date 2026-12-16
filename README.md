@@ -175,6 +175,36 @@ On the first startup after upgrading, migration M0069 builds library and chapter
 
 If FlareSolverr returns a browser preview for a JSON endpoint, the server validates the JSON before forwarding it. An `Invalid fallback` warning includes the host and original HTTP status. A 200 from FlareSolverr alone does not confirm that the source returned usable data.
 
+#### Orange Pi WebUI
+
+The [Pi server images](https://github.com/byancar/Suwayomi-Server-Pi/tree/release/orangepi/orangepi) include a verified build of [Suwayomi-WebUI-Pi](https://github.com/byancar/Suwayomi-WebUI-Pi) alongside the standard client. The first Pi bundle is [r3611](https://github.com/byancar/Suwayomi-WebUI-Pi/releases/tag/orangepi-eb9a52e15448). Both clients use the same server, library and accounts. The choice applies to everyone using this server.
+
+1. From the Pi server's `orangepi` directory, run `docker compose pull suwayomi` and `docker compose up -d suwayomi`. Keep the existing data mounts. If you already use a different custom client, set `ORANGEPI_WEBUI_DIR=` in your Compose `.env` before upgrading to keep using it.
+2. Open **Settings → WebUI → Flavor** (`/settings/webui`) and select **Custom**. The Pi client calls this option **Orange Pi (Custom)**. The update channel does not select the Pi client.
+3. Run `docker compose restart suwayomi` and reload the page. If needed, force a reload. Check `/orangepi-version.txt` on the same server for the WebUI commit. The first package reports `eb9a52e15448f8b4917a3170ca8b91b4baf299a0`.
+4. To switch back, select **WebUI** and restart the server. The original files stay in place. To disable the Pi override without using the app, set `ORANGEPI_WEBUI_DIR=` in `.env` and run `docker compose up -d --force-recreate suwayomi`.
+
+##### Install a specific front-end release
+
+The server image pins a tested client. The original WebUI updater is disabled in Custom mode. To use another [Pi release](https://github.com/byancar/Suwayomi-WebUI-Pi/releases), download its ZIP and checksum into a new directory. On Linux, run these commands from the Pi server's `orangepi` directory, adjusting `tag` as needed.
+
+```bash
+(
+  set -eu
+  tag=orangepi-eb9a52e15448
+  base="https://github.com/byancar/Suwayomi-WebUI-Pi/releases/download/$tag"
+  mkdir "$tag"
+  cd "$tag"
+  curl -fSL "$base/Suwayomi-WebUI-Pi.zip" -o Suwayomi-WebUI-Pi.zip
+  curl -fSL "$base/SHA256SUMS" -o SHA256SUMS
+  sha256sum -c SHA256SUMS
+  unzip -q Suwayomi-WebUI-Pi.zip -d site
+  test -s site/index.html && cat site/orangepi-version.txt
+)
+```
+
+For Docker, mount the extracted `site` directory read-only at `/opt/webUI-Pi` in the `suwayomi` service and recreate the container. For example, add `- ./orangepi-eb9a52e15448/site:/opt/webUI-Pi:ro` under `volumes`. Remove the mount and recreate to restore the pinned build. For a native Pi server, set `ORANGEPI_WEBUI_DIR` to the absolute path of `site` in the server's environment before startup. The Debian package does not include this extra client. Only use a trusted release because the client runs with access to your server session.
+
 #### Run the Orange Pi build with Docker
 
 Use the [public ARM64 images](https://github.com/byancar/Suwayomi-Server-Pi/pkgs/container/suwayomi-server-pi) on an Orange Pi 4 Pro running 64-bit Linux. Compose pulls the server and WebUI together. The Debian package is only needed for a native installation.
