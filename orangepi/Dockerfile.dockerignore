@@ -1,3 +1,4 @@
 **
 !server/build/Suwayomi-Server-*.jar
 !orangepi/start.sh
+!orangepi/webUI-Pi/**

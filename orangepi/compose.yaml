@@ -11,6 +11,7 @@ services:
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
       ORANGEPI_METRICS: ${ORANGEPI_METRICS:-false}
+      ORANGEPI_WEBUI_DIR: ${ORANGEPI_WEBUI_DIR-/opt/webUI-Pi}
       PROFILE: ${PROFILE:-lite}
       JAVA_HEAP: ${JAVA_HEAP:-}
       MAX_SOURCES: ${MAX_SOURCES:-}

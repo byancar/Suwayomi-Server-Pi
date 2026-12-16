@@ -6,6 +6,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl fontconfig
 RUN groupadd -g 1000 suwayomi && useradd -u 1000 -g 1000 -d /data -m suwayomi
 COPY server/build/Suwayomi-Server-*.jar /opt/server.jar
 COPY orangepi/start.sh /opt/start.sh
+COPY orangepi/webUI-Pi/ /opt/webUI-Pi/
+ENV ORANGEPI_WEBUI_DIR=/opt/webUI-Pi
 ENV HOME=/data WEBVIEW=$WEBVIEW
 WORKDIR /data
 USER 1000:1000
