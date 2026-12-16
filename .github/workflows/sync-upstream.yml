@@ -4,7 +4,7 @@ on:
     branches: [release/orangepi]
     paths: [.github/workflows/sync-upstream.yml]
   schedule:
-    - cron: '37 10 * * *'
+    - cron: '47 10 * * *'
   workflow_dispatch:
 permissions:
   contents: write
