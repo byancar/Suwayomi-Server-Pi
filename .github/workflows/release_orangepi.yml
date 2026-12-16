@@ -99,12 +99,12 @@ jobs:
           mkdir -p image/server/build image/orangepi
           cp server/build/Suwayomi-Server-*.jar image/server/build/
           cp orangepi/Dockerfile orangepi/start.sh orangepi/test-profile.sh orangepi/webview.mjs image/orangepi/
-          base=https://github.com/byancar/Suwayomi-WebUI-Pi/releases/download/orangepi-eb9a52e15448
+          base=https://github.com/byancar/Suwayomi-WebUI-Pi/releases/download/orangepi-737f9d755cf3
           curl -fsSL --retry 3 "$base/Suwayomi-WebUI-Pi.zip" -o pi.zip
-          echo "e170fe56506e0067c9f79d2a1d2da5682bfa0cada4ad0caa13fc5f72cafacdf6  pi.zip" | sha256sum -c -
+          echo "10c970b23967b1a5210f82a240fa80d2e930160180fab8d3f5f40433e5faa3ce  pi.zip" | sha256sum -c -
           unzip -q pi.zip -d image/orangepi/webUI-Pi
           test -s image/orangepi/webUI-Pi/index.html
-          grep -qx eb9a52e15448f8b4917a3170ca8b91b4baf299a0 image/orangepi/webUI-Pi/orangepi-version.txt
+          grep -qx 737f9d755cf3e68f8b77f28e6a75727d94328a6e image/orangepi/webUI-Pi/orangepi-version.txt
           tar -czf image.tar.gz -C image .
 
       - uses: actions/upload-artifact@v7
@@ -179,7 +179,7 @@ jobs:
           docker run --init -d --name pi-ui -p 127.0.0.1:4568:4567 -e JAVA_TOOL_OPTIONS=-Dsuwayomi.tachidesk.config.server.webUIFlavor=CUSTOM "$IMAGE:$TAG-$GITHUB_SHA"
           trap 'docker logs pi-ui; docker stop pi-ui' EXIT
           for attempt in {1..60}; do
-            if curl -fsS http://127.0.0.1:4568/orangepi-version.txt | grep -qx eb9a52e15448f8b4917a3170ca8b91b4baf299a0; then
+            if curl -fsS http://127.0.0.1:4568/orangepi-version.txt | grep -qx 737f9d755cf3e68f8b77f28e6a75727d94328a6e; then
               curl -fsS http://127.0.0.1:4568/ -o /tmp/pi-index.html
               grep -q 'Orange Pi' /tmp/pi-index.html
               exit 0

@@ -850,8 +850,13 @@ object WebInterfaceManager {
         flavor: WebUIFlavor,
         currentVersion: String = getLocalVersion(),
         raiseError: Boolean = false,
-    ): Pair<String, Boolean> =
-        try {
+    ): Pair<String, Boolean> {
+        // Custom installations are managed outside the server.
+        if (flavor == WebUIFlavor.CUSTOM) {
+            return Pair(currentVersion.ifBlank { "r-1" }, false)
+        }
+
+        return try {
             val isServedWebUIForCurrentFlavor = flavor.uiName == getServedWebUIFlavor().uiName
             val latestCompatibleVersion = getLatestCompatibleVersion(flavor)
             val isVersionUpdateAvailable = latestCompatibleVersion != currentVersion
@@ -867,4 +872,5 @@ object WebInterfaceManager {
 
             Pair("", false)
         }
+    }
 }

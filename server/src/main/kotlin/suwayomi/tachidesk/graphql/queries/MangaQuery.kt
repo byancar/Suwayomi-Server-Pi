@@ -49,6 +49,7 @@ import suwayomi.tachidesk.graphql.server.primitives.applyBeforeAfter
 import suwayomi.tachidesk.graphql.server.primitives.applySortAndGetPaginationInfo
 import suwayomi.tachidesk.graphql.server.primitives.greaterNotUnique
 import suwayomi.tachidesk.graphql.server.primitives.lessNotUnique
+import suwayomi.tachidesk.graphql.server.primitives.requestsOnlyTotal
 import suwayomi.tachidesk.graphql.types.MangaNodeList
 import suwayomi.tachidesk.graphql.types.MangaType
 import suwayomi.tachidesk.manga.model.table.CategoryMangaTable
@@ -304,7 +305,38 @@ class MangaQuery {
     ): MangaNodeList {
         val queryResults =
             transaction {
-                val res = MangaTable.getWithUserData(userId).selectAll().applyOps(userId, condition, filter)
+                // A top-level OR can admit manga without a user row.
+                val libraryFilter = filter?.inLibrary == BooleanFilter(equalTo = true) && filter?.or.isNullOrEmpty()
+                val libraryOnly = condition?.inLibrary == true || libraryFilter
+                val needs = PaginationNeeds.of(dataFetchingEnvironment)
+                val simpleLibrary =
+                    (condition == MangaCondition(inLibrary = true) && filter == null) ||
+                        (condition == null && filter == MangaFilter(inLibrary = BooleanFilter(equalTo = true)))
+                if (simpleLibrary && needs.total && dataFetchingEnvironment.requestsOnlyTotal() &&
+                    before == null && after == null && (first ?: 0) >= 0 && (last ?: 0) >= 0 && (offset ?: 0) >= 0
+                ) {
+                    val count =
+                        MangaUserTable
+                            .selectAll()
+                            .where { (MangaUserTable.user eq userId) and (MangaUserTable.inLibrary eq true) }
+                            .count()
+                    return@transaction QueryResults(count, null, null, emptyList())
+                }
+
+                val res =
+                    if (libraryOnly) {
+                        MangaUserTable
+                            .innerJoin(MangaTable)
+                            .selectAll()
+                            .where { (MangaUserTable.user eq userId) and (MangaUserTable.inLibrary eq true) }
+                            .applyOps(
+                                userId,
+                                condition?.copy(inLibrary = null),
+                                if (libraryFilter) filter?.copy(inLibrary = null) else filter,
+                            )
+                    } else {
+                        MangaTable.getWithUserData(userId).selectAll().applyOps(userId, condition, filter)
+                    }
 
                 val baseSort = listOf(MangaOrder(MangaOrderBy.ID, SortOrder.ASC))
                 val deprecatedSort = listOfNotNull(orderBy?.let { MangaOrder(orderBy, orderByType) })
@@ -316,7 +348,7 @@ class MangaQuery {
                         before,
                         last,
                         MangaTable.id,
-                        PaginationNeeds.of(dataFetchingEnvironment),
+                        needs,
                     )
 
                 res.applyBeforeAfter(

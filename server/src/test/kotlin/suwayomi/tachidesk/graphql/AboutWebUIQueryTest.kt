@@ -1,6 +1,9 @@
 package suwayomi.tachidesk.graphql
 
+import suwayomi.tachidesk.graphql.types.WebUIChannel
+import suwayomi.tachidesk.graphql.types.WebUIFlavor
 import suwayomi.tachidesk.server.ApplicationDirs
+import suwayomi.tachidesk.server.generated.BuildConfig
 import suwayomi.tachidesk.server.serverConfig
 import suwayomi.tachidesk.test.GraphQLTest
 import uy.kohesive.injekt.Injekt
@@ -39,6 +42,37 @@ class AboutWebUIQueryTest : GraphQLTest() {
                 assertNotNull(response.dataPath("aboutServer", "name"))
                 assertEquals("r1234", response.dataPath("aboutWebUI", "tag"))
             }
+        }
+    }
+
+    @Test
+    fun customUpdatesStayLocalAndBundledWebUIStillChecksVersions() {
+        val flavor = serverConfig.webUIFlavor.value
+        val channel = serverConfig.webUIChannel.value
+        val query = "query { checkForWebUIUpdate { tag updateAvailable } }"
+        try {
+            withWebUIVersion(enabled = true, revision = "r1234") {
+                serverConfig.webUIFlavor.value = WebUIFlavor.CUSTOM
+                serverConfig.webUIChannel.value = WebUIChannel.PREVIEW
+                val custom = graphql(query)
+                custom.assertNoErrors()
+                assertEquals("r1234", custom.dataPath("checkForWebUIUpdate", "tag"))
+                assertEquals(false, custom.dataPath("checkForWebUIUpdate", "updateAvailable"))
+
+                val mutation = graphql("mutation { updateWebUI(input: {}) { updateStatus { state } } }")
+                mutation.assertNoErrors()
+                assertEquals("IDLE", mutation.dataPath("updateWebUI", "updateStatus", "state"))
+
+                serverConfig.webUIChannel.value = WebUIChannel.BUNDLED
+                serverConfig.webUIFlavor.value = WebUIFlavor.WEBUI
+                val bundled = graphql(query)
+                bundled.assertNoErrors()
+                assertEquals(BuildConfig.WEBUI_TAG, bundled.dataPath("checkForWebUIUpdate", "tag"))
+                assertEquals(BuildConfig.WEBUI_TAG != "r1234", bundled.dataPath("checkForWebUIUpdate", "updateAvailable"))
+            }
+        } finally {
+            serverConfig.webUIFlavor.value = flavor
+            serverConfig.webUIChannel.value = channel
         }
     }
 
