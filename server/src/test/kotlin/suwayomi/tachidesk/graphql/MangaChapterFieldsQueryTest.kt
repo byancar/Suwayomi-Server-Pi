@@ -8,7 +8,10 @@ package suwayomi.tachidesk.graphql
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import kotlinx.serialization.json.JsonObject
+import org.jetbrains.exposed.v1.core.count
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.batchInsert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.AfterEach
@@ -82,6 +85,56 @@ class MangaChapterFieldsQueryTest : GraphQLTest() {
         }
 
         assertEquals(chapterIds[1], queryMangaChapter(mangaId, "lastReadChapter"))
+    }
+
+    @Test
+    fun totalsWithAliasesAndFragments() {
+        createFetchedChapters(createLibraryManga("Test"), 3)
+        for (path in listOf("nodes { ...Stats }", "edges { node { ...Stats } }")) {
+            val result = graphql(
+                """
+                query { mangas(condition: {inLibrary: true}) { $path } }
+                fragment Stats on MangaType {
+                    counts: chapters { totalCount }
+                    user { pending: unreadCount }
+                }
+                """.trimIndent(),
+            )
+            result.assertNoErrors()
+            val keys = if (path.startsWith("nodes")) arrayOf("nodes", "0") else arrayOf("edges", "0", "node")
+            assertEquals(3, result.dataPath("mangas", *keys, "counts", "totalCount"))
+            assertEquals(3, result.dataPath("mangas", *keys, "user", "pending"))
+        }
+    }
+
+    @Test
+    fun compareChapterCountWithJdbc() {
+        val id = createLibraryManga("Benchmark")
+        createFetchedChapters(id, 256)
+        transaction {
+            val count = ChapterTable.id.count()
+            val jdbc = connection.connection as java.sql.Connection
+            val times = Array(2) { mutableListOf<Long>() }
+            repeat(25) { round ->
+                for (method in listOf(round % 2, 1 - round % 2)) {
+                    val start = System.nanoTime()
+                    val result = if (method == 0) {
+                        ChapterTable.select(count).where { ChapterTable.manga eq id }.single()[count]
+                    } else {
+                        jdbc.prepareStatement("SELECT count(id) FROM chapter WHERE manga = ?").use { statement ->
+                            statement.setInt(1, id)
+                            statement.executeQuery().use { rows ->
+                                check(rows.next())
+                                rows.getLong(1)
+                            }
+                        }
+                    }
+                    if (round >= 4) times[method].add(System.nanoTime() - start)
+                    assertEquals(256L, result)
+                }
+            }
+            println("count median ns Exposed=${times[0].sorted()[10]} JDBC=${times[1].sorted()[10]}")
+        }
     }
 
     @AfterEach

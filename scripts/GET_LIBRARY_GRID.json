@@ -1,0 +1,14 @@
+{
+  "operationName": "GET_LIBRARY_GRID",
+  "query": "query GET_LIBRARY_GRID($filter: MangaFilterInput) {\n        mangas(filter: $filter) {\n            nodes {\n                ...MANGA_LIBRARY_FIELDS\n            }\n        }\n    }\nfragment MANGA_LIBRARY_FIELDS on MangaType {\n        ...MANGA_BASE_FIELDS\n        ...MANGA_CHAPTER_STAT_FIELDS\n        ...MANGA_CHAPTER_NODE_FIELDS\n\n        genre\n        lastFetchedAt\n        inLibraryAt\n        status\n\n        artist\n        author\n        description\n\n        meta {\n            ...MANGA_META_FIELDS\n        }\n\n        source {\n            ...SOURCE_BASE_FIELDS\n        }\n\n        trackRecords {\n            totalCount\n\n            nodes {\n                id\n                trackerId\n            }\n        }\n    }\nfragment MANGA_BASE_FIELDS on MangaType {\n        id\n        title\n\n        thumbnailUrl\n        thumbnailUrlLastFetched\n        inLibrary\n        initialized\n        sourceId\n    }\nfragment MANGA_CHAPTER_STAT_FIELDS on MangaType {\n        id\n        unreadCount\n        downloadCount\n        bookmarkCount\n        hasDuplicateChapters\n\n        chapters {\n            totalCount\n        }\n    }\nfragment MANGA_CHAPTER_NODE_FIELDS on MangaType {\n        firstUnreadChapter {\n            id\n            sourceOrder\n            isRead\n            mangaId\n            chapterNumber\n            name\n            scanlator\n        }\n        lastReadChapter {\n            id\n            sourceOrder\n            lastReadAt\n        }\n        latestReadChapter {\n            id\n            sourceOrder\n            lastReadAt\n        }\n        latestFetchedChapter {\n            id\n            fetchedAt\n        }\n        latestUploadedChapter {\n            id\n            uploadDate\n        }\n        highestNumberedChapter {\n            id\n            chapterNumber\n        }\n    }\nfragment MANGA_META_FIELDS on MangaMetaType {\n        mangaId\n        key\n        value\n    }\nfragment SOURCE_BASE_FIELDS on SourceType {\n        id\n        name\n        displayName\n        lang\n        iconUrl\n    }",
+  "variables": {
+    "filter": {
+      "inLibrary": {
+        "equalTo": true
+      },
+      "categoryId": {
+        "isNull": true
+      }
+    }
+  }
+}

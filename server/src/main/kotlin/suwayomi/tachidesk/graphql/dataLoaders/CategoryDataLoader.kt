@@ -27,7 +27,7 @@ import suwayomi.tachidesk.graphql.types.CategoryType
 import suwayomi.tachidesk.manga.model.table.CategoryMangaTable
 import suwayomi.tachidesk.manga.model.table.CategoryTable
 import suwayomi.tachidesk.server.JavalinSetup
-import suwayomi.tachidesk.server.JavalinSetup.future
+import suwayomi.tachidesk.server.database.LibraryProbe
 import suwayomi.tachidesk.server.user.requireUser
 
 class CategoryDataLoader : KotlinDataLoader<Int, CategoryType> {
@@ -35,7 +35,7 @@ class CategoryDataLoader : KotlinDataLoader<Int, CategoryType> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, CategoryType> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -55,7 +55,7 @@ class CategoriesForMangaDataLoader : KotlinDataLoader<Int, CategoryNodeList> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, CategoryNodeList> =
         DataLoaderFactory.newDataLoader<Int, CategoryNodeList> { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -66,7 +66,7 @@ class CategoriesForMangaDataLoader : KotlinDataLoader<Int, CategoryNodeList> {
                                 onColumn = { CategoryMangaTable.category },
                                 otherColumn = { CategoryTable.id },
                                 additionalConstraint = { CategoryTable.user eq userId },
-                            ).selectAll()
+                            ).select(CategoryTable.columns + CategoryMangaTable.manga)
                             .where {
                                 CategoryMangaTable.manga inIds ids and
                                     (CategoryMangaTable.user eq userId)
@@ -84,7 +84,7 @@ class CategoryCountForMangaDataLoader : KotlinDataLoader<Int, Int> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, Int> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)

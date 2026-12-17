@@ -90,7 +90,10 @@ class SourceType(
 suspend fun SourceType(row: ResultRow): SourceType? {
     val catalogueSource =
         GetSource
-            .getSourceOrNull(row[SourceTable.id].value)
+            .getSourceOrNull(
+                row[SourceTable.id].value,
+                row.takeIf { it.hasValue(ExtensionTable.apkName) && it.hasValue(ExtensionTable.classFQName) },
+            )
             ?: return null
     val sourceExtension =
         if (row.hasValue(ExtensionTable.id)) {

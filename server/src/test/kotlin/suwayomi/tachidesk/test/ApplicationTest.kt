@@ -197,7 +197,13 @@ open class ApplicationTest {
 
                     DatabaseType.H2 -> {
                         // in-memory database, don't discard database between connections/transactions
-                        Database.connect("jdbc:h2:mem:test;DB_CLOSE_DELAY=-1;", "org.h2.Driver", databaseConfig = dbConfig)
+                        val url = "jdbc:h2:mem:test;DB_CLOSE_DELAY=-1;"
+                        if (suwayomi.tachidesk.server.database.LibraryProbe.enabled) {
+                            val source = org.h2.jdbcx.JdbcDataSource().apply { setURL(url) }
+                            Database.connect(suwayomi.tachidesk.server.database.LibraryProbe.wrap(source), databaseConfig = dbConfig)
+                        } else {
+                            Database.connect(url, "org.h2.Driver", databaseConfig = dbConfig)
+                        }
                     }
                 }
 

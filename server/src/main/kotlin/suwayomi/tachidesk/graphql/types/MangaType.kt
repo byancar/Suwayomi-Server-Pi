@@ -96,7 +96,7 @@ class MangaType(
         row[MangaTable.initialized],
         row[MangaTable.artist],
         row[MangaTable.author],
-        row[MangaTable.description],
+        row.getOrNull(MangaTable.description),
         row[MangaTable.genre].toGenreList(),
         MangaStatus.valueOf(row[MangaTable.status]),
         UpdateStrategy.valueOf(row[MangaTable.updateStrategy]),
