@@ -1,64 +1,64 @@
-# Medição da biblioteca no Orange Pi
+# Library benchmarks on Orange Pi
 
-Branch perf/library-instrumentation a partir de f7d66981. Ensaios de 17/12/2026 em cópias do backup de 14/12. A imagem de apoio foi suwayomi-local:2531-custom-h2-20261216 com o JAR da branch sobreposto, 2 CPUs, 1.400 MiB, heap de 768 MiB, KCEF desligado, H2 migrado e sem APKs de extensões. O servidor de produção continuou ativo no mesmo host. Os resultados caracterizam a réplica.
+We tested branch `perf/library-instrumentation` based on `f7d66981` on December 17, 2026, using copies of the December 14 backup. We mounted the branch's JAR over the one in `suwayomi-local:2531-custom-h2-20261216`. The replica used two CPUs, 1,400 MiB of memory, a 768 MiB heap, KCEF disabled, a migrated H2 database and no extension APKs. Production continued running on the same host.
 
-## Como repetir
+## Reproduce the measurements
 
-1. Compile com Java 21 e `./gradlew :server:shadowJar`. Em diretório privado descartável, copie de um backup offline o database.mv.db e o settings/migrations.xml correspondente. Use volumes independentes para cada servidor. Nunca abra o banco ativo. Para uma rodada com fontes instaladas inclua as mesmas extensões nas duas cópias.
-2. Na imagem de Orange Pi substitua /opt/server.jar pelo JAR compilado, monte a cópia em /data e defina JAVA_HEAP=768m e WEBVIEW=false. Para o teste de API use rede desativada e a configuração abaixo. Mantenha DEBUG SQL desligado e restrinja acesso a logs e gravações JFR. A opção de rastreio precisa do HikariCP padrão. A aquisição inclui o custo de obter a conexão e eventual espera na fila.
-3. Aguarde /health, pare normalmente para concluir migrações e reinicie. Execute a partir do host Linux com Docker, Python 3.10+, cgroups v2 e curl na imagem.
+1. Build with Java 21 and `./gradlew :server:shadowJar`. Copy `database.mv.db` and the matching `settings/migrations.xml` from an offline backup to a private temporary directory. Give each server a separate volume. Never open the live database. To test installed sources, include the same extensions in both replicas.
+2. Mount the compiled JAR at `/opt/server.jar` and the copy at `/data` in the Orange Pi image. Set `JAVA_HEAP=768m` and `WEBVIEW=false`. For API tests, disable external networking and pass the JVM options below when creating the container. Keep SQL debug logging off and restrict access to logs and JFR recordings. JDBC instrumentation requires the default HikariCP pool. Acquisition time includes both waiting for and obtaining a connection.
+3. Wait for `/health`, shut down cleanly after migrations finish and restart the replica. Run the benchmark from a Linux host with Docker, Python 3.10+, cgroups v2 and curl in the image.
 
 ```sh
 export JAVA_TOOL_OPTIONS="-Dsuwayomi.libraryProbe=true -Dsuwayomi.tachidesk.config.server.webUIEnabled=false -XX:StartFlightRecording=filename=/data/server.jfr,settings=profile,dumponexit=true,maxsize=64m"
-# Passe JAVA_TOOL_OPTIONS ao criar a réplica.
-python3 scripts/benchmark.py REPLICA --runs 50 > rodada.jsonl
+# Pass JAVA_TOOL_OPTIONS to the replica when creating it.
+python3 scripts/benchmark.py REPLICA --runs 50 > run.jsonl
 docker logs REPLICA 2>&1 | python3 scripts/library_metrics.py
 docker stop -t 45 REPLICA
-jfr summary CAMINHO_DA_COPIA/server.jfr
-jfr print --events jdk.ExecutionSample --stack-depth 1 CAMINHO_DA_COPIA/server.jfr
+jfr summary REPLICA_DATA/server.jfr
+jfr print --events jdk.ExecutionSample --stack-depth 1 REPLICA_DATA/server.jfr
 ```
 
-As operações vêm da WebUI-Pi 737f9d75, com os fragmentos expandidos. Compare apenas SHA-256 iguais. O cenário default abre a categoria padrão, index lê a associação com categorias, category usa a primeira categoria comum por ID e library remove o filtro de categoria. Use --category para fixar a escolha e --scenario para medir um caso após reinício. Apenas a primeira requisição após reinício é fria. changed informa quantas respostas diferiram da primeira na mesma série. A duração de curl inclui transferência em loopback e exclui docker exec. Os contadores de cgroup incluem processos auxiliares.
+The queries expand the fragments from WebUI-Pi commit `737f9d75`. Compare only matching request SHA-256 hashes. The `default` scenario opens the default category, `index` reads category membership, `category` selects the lowest non-default category ID and `library` removes the category filter. Use `--category` to pin an ID and `--scenario` to isolate a case after restart. Only the first request after restart is cold. The `changed` field counts responses that differed from the first in the same series. Curl timing includes loopback transfer and excludes Docker startup overhead for each command. Cgroup counters include helper processes.
 
-Para concorrência, inicie na réplica as mesmas filas de downloads e de atualização, com fontes controladas e arquivos locais separados. Verifique se permaneceram ativas pela rodada inteira. Use --load downloads, updates ou both para identificar cada execução. Essa opção apenas rotula a carga. Alterne a ordem das versões por pelo menos três rodadas antes de promover uma otimização.
+For concurrent tests, start identical download and update queues on the replicas with controlled sources and separate local files. Verify that the queues remain active throughout the run. The `--load` values `downloads`, `updates` and `both` only label the workload. Alternate version order across at least three rounds before deploying an optimization.
 
-Para a WebUI instale Playwright em ambiente separado e rode `python scripts/library_screen.py URL_DA_BIBLIOTECA --channel msedge --runs 3`. Use --assets DIRETORIO_BUILD para servir arquivos locais no mesmo domínio da API. O teste mede navegação até o primeiro cartão visível e clicável, sem clicar. A biblioteca precisa ter obras e a sessão deve ter acesso. O navegador bloqueia requisições a outros hosts.
+For browser tests, install Playwright in a separate environment and run `python scripts/library_screen.py LIBRARY_URL --channel msedge --runs 3`. Use `--assets BUILD_DIRECTORY` to serve local assets on the API origin. The script measures navigation until the first visible card is actionable, using a trial click. The session needs access to a nonempty library. The script blocks requests to other hosts.
 
-## Resultados GraphQL
+## GraphQL results
 
-A e B têm instrumentação e projeções. B adiciona o carregamento conjunto de fontes e extensões. Uma rodada de 50 repetições aquecidas por cenário. Não houve variações nas respostas dentro de cada série. O ensaio de index em A sem order foi descartado para comparação. A repetição com ORDER coincidiu com outra carga.
+Both versions include instrumentation and narrower projections. B also loads sources and extensions together. Each scenario had one round of 50 warm requests. Responses stayed consistent within each series. We excluded A's first index run because it omitted the order variable. The repeat with ORDER overlapped another workload.
 
-| Operação | Obras | A mediana / p95 (ms) | B mediana / p95 (ms) |
+| Operation | Titles | A median / p95 (ms) | B median / p95 (ms) |
 |---|---:|---:|---:|
-| Grade padrão | 466 | 1085 / 2485 | 1171 / 2651 |
-| Categoria | 30 | 164 / 248 | 180 / 242 |
-| Biblioteca | 506 | 877 / 1428 | 1038 / 1707 |
-| Índice com ORDER | 506 | 59 / 685 (concorrente) | 88 / 113 |
+| Default grid | 466 | 1,085 / 2,485 | 1,171 / 2,651 |
+| Category | 30 | 164 / 248 | 180 / 242 |
+| Library | 506 | 877 / 1,428 | 1,038 / 1,707 |
+| Index with ORDER | 506 | 59 / 685 (concurrent) | 88 / 113 |
 
-Primeira grade 12.937 ms em A e 10.197 ms em B. O SourceDataLoader passou de 5.253 consultas para 153 em 153 lotes, com mediana de 446 para 290 ms. Sem APKs o custo das falhas de cache é maior. O resultado geral aquecido piorou nessa rodada. Repetir antes de implantar.
+The first grid request took 12,937 ms in A and 10,197 ms in B. Across 153 batches, SourceDataLoader issued 5,253 queries in A and 153 in B. Median batch time fell from 446 to 290 ms. Missing APKs increase the cost of cache misses. Overall warm performance regressed in this round. Repeat the comparison before deployment.
 
-Em B as medianas dos lotes de contagens, último lido e primeiro não lido foram 738, 684 e 663 ms. A aquisição para o último publicado levou 275 ms de mediana. Os intervalos se sobrepõem. library_metrics.py calcula a união dos intervalos por requisição. A duração ativa exclui lacunas e trabalho fora dos carregadores. library_slow identifica execuções JDBC acima de 100 ms por lote e ordinal, sem texto SQL nem parâmetros. Fora dos lotes não há atribuição ao resolver.
+In B, median batch times for chapter counts, last read and first unread were 738, 684 and 663 ms respectively. Median connection acquisition for the latest uploaded chapter took 275 ms. Batch intervals overlap. `library_metrics.py` calculates their union per request, excluding gaps and work outside loaders. For JDBC executions over 100 ms, `library_slow` records batch and statement position without SQL text or parameters. Executions outside batches have no resolver attribution.
 
-CPU acumulada na janela completa A/B de 294/310 s, memória final de 738/642 MiB, swap zero nas extremidades. O dispositivo 259:0 registrou em B aproximadamente 6 MB de leitura e 33 MB de escrita. A gravação JFR de A registrou 45.641 amostras de alocação, 183 coletas e 10.318 amostras de execução. As funções mais frequentes no topo foram Value.compareToNotNullable (1.047), RowDataType.compareSearchRows (646) e CacheLongKeyLIRS.Segment.find (634) do H2.
+Across the full measurement window, A and B consumed 294 and 310 CPU seconds respectively. Final memory was 738 and 642 MiB, with zero swap at both endpoints. Device 259:0 recorded about 6 MB of reads and 33 MB of writes in B. A's JFR recording captured 45,641 allocation samples, 183 garbage collections and 10,318 execution samples. The most frequent top frames were H2's Value.compareToNotNullable (1,047), RowDataType.compareSearchRows (646) and CacheLongKeyLIRS.Segment.find (634).
 
-## SQL e índices
+## SQL and indexes
 
-Execute `java -cp CAMINHO_DO_JAR scripts/LibraryPlans.java COPIA_OFFLINE.mv.db` com JDK 21 e o JAR do servidor. O utilitário usa cópias temporárias, recria os índices de M0069 quando ausentes e desliga a reutilização de resultados. Verifica o catálogo de índices, incluindo M0061, M0067 e as restrições únicas. Cada candidato é testado isoladamente. Foram usadas cinco leituras de aquecimento e 21 medições, com 1 CPU e heap de 620 MiB. Os planos são consultas representativas, não reproduções integrais do SQL gerado. scanCount é o contador do H2 por acesso ao plano, não uma soma de linhas distintas.
+Run `java -cp SERVER_JAR scripts/LibraryPlans.java OFFLINE_COPY.mv.db` with JDK 21. The tool uses temporary copies, creates missing M0069 indexes and disables result reuse. It inspects the index catalog, including M0061, M0067 and unique constraints. Each candidate ran separately with five warmups and 21 measurements on one CPU with a 620 MiB heap. These queries approximate the generated SQL. H2 reports scanCount per plan access, so adding the counts would overstate distinct rows.
 
-| Candidato | Mediana µs antes/depois | scanCount antes/depois | Índice usado | Escrita e rollback ms antes/depois |
+| Candidate | Median µs before/after | scanCount before/after | Index used | Write and rollback ms before/after |
 |---|---:|---|---|---:|
-| Categoria por usuário e obra | 369/373 | 49/49 | UC_CATEGORYMANGA_UNIQUE → candidato | 85/28 |
-| Inclusão na biblioteca | 1944/898 | 893/507 | FK_MANGAUSER_USER_ID → candidato | 518/252 |
-| Título | 4007/2766 | 507+1012 iguais | MANGAUSER_USER_LIBRARY_MANGA e PK | 110/145 |
-| Ordem de capítulo | 19607/13556 | 4+507 iguais | CHAPTER_MANGA_SOURCE_ORDER e PK | 333/148 |
-| Estado do usuário | 95087/84100 | 25854+49627 iguais | IDX_CHAPTER_MANGA e único (chapter,user_id) | 199/128 |
+| Category by user and title ID | 369/373 | 49/49 | UC_CATEGORYMANGA_UNIQUE → candidate | 85/28 |
+| Library addition date | 1,944/898 | 893/507 | FK_MANGAUSER_USER_ID → candidate | 518/252 |
+| Title | 4,007/2,766 | 507+1,012 unchanged | MANGAUSER_USER_LIBRARY_MANGA and PK | 110/145 |
+| Chapter order | 19,607/13,556 | 4+507 unchanged | CHAPTER_MANGA_SOURCE_ORDER and PK | 333/148 |
+| User state | 95,087/84,100 | 25,854+49,627 unchanged | IDX_CHAPTER_MANGA and unique (chapter,user_id) | 199/128 |
 
-As consultas de inclusão, título e ordem usam ORDER BY. O H2 não sinalizou index sorted. O arquivo permaneceu em 333.578.240 bytes em todos os casos. Espaço livre interno impede inferir o custo físico de cada índice pelo crescimento observado. Escritas são amostras únicas com rollback de até 500 linhas. Para categoria e estado foi usada reatribuição da mesma chave, insuficiente para estimar manutenção real. O único ganho com mudança de plano e redução de varredura foi de cerca de 1 ms na inclusão. Nenhuma migration foi criada.
+The addition date, title and chapter order queries use ORDER BY. H2 did not report index sorted. All files remained at 333,578,240 bytes. Internal free space prevents estimating physical index size from file growth alone. Each write measurement included a single rollback of up to 500 rows. Category and user state tests reassigned the same key, limiting what they reveal about actual maintenance costs. Only the addition date changed the plan and reduced scans, saving about 1 ms. We added no migration.
 
-O teste compareChapterCountWithJdbc alterna contagem Exposed e JDBC parametrizado em H2 de teste com 256 capítulos. Uma execução local registrou medianas de 431 e 211 µs. Esse microteste não justifica trocar o ORM. O caminho de agregação completa ainda precisa da mesma comparação na réplica.
+The `compareChapterCountWithJdbc` test alternates Exposed and parameterized JDBC counts over 256 chapters in an H2 test database. One local run recorded medians of 431 and 211 µs respectively. A decision on ORM changes requires a comparison of the full aggregation on the replica.
 
-## Primeira tela e limitações
+## First usable screen and limitations
 
-No Edge headless no Windows, com o build local da WebUI-Pi e API da réplica por túnel SSH em rede interna, o primeiro cartão ficou clicável em 16.222, 5.727 e 4.193 ms. Contextos novos a cada rodada e a mesma JVM. Inclui o túnel e o custo das rotas do Playwright. A API rodou com webUIEnabled=false. Não houve acesso à rede externa da réplica. Os ensaios com downloads e atualizações reais continuam pendentes. A réplica não tinha extensões instaladas nem servidores de conteúdo controlados.
+With headless Edge on Windows, a local WebUI-Pi build and the replica API reached through an SSH tunnel on an internal network, the first card became actionable after 16,222, 5,727 and 4,193 ms. Each run used a new browser context and the same JVM. Timings include the tunnel and Playwright routing overhead. The API ran with `webUIEnabled=false`. The replica had no external network access, installed extensions or controlled content servers. Tests with real downloads and source updates remain pending.
 
-Os tempos de instrumentação incluem o custo dos proxies e do JFR. Repetir com a coleta desligada para medir esse custo. Os contadores JDBC do servidor exigem HikariCP ativo. Não publicar arquivos JFR, dados dos usuários nem logs completos.
+Repeat with instrumentation disabled to quantify JDBC proxy and JFR overhead. Keep JFR recordings, user data and full logs private.
