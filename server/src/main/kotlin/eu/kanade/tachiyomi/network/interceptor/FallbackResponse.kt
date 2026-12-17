@@ -32,12 +32,30 @@ internal fun fallbackResponse(
     headers: Map<String, String>?,
 ): Response? {
     val request = original.request
-    val raw = content.orEmpty().trimStart().removePrefix("\uFEFF").trimStart()
+    val raw =
+        content
+            .orEmpty()
+            .trimStart()
+            .removePrefix("\uFEFF")
+            .trimStart()
     val html = raw.startsWith("<")
     if (html && CHROME_IMAGE_TEMPLATE_REGEX.containsMatchIn(raw)) return null
 
-    val accept = request.header("Accept").orEmpty().lowercase().split(',').map { it.substringBefore(';').trim() }
-    val declared = headers?.entries?.firstOrNull { it.key.equals("Content-Type", true) }?.value?.substringBefore(';')?.trim()?.lowercase()
+    val accept =
+        request
+            .header("Accept")
+            .orEmpty()
+            .lowercase()
+            .split(',')
+            .map { it.substringBefore(';').trim() }
+    val declared =
+        headers
+            ?.entries
+            ?.firstOrNull { it.key.equals("Content-Type", true) }
+            ?.value
+            ?.substringBefore(';')
+            ?.trim()
+            ?.lowercase()
     val wantsHtml = "text/html" in accept || "application/xhtml+xml" in accept
     val url = request.url
     val unspecified = accept.all { it.isEmpty() || it == "*/*" }
@@ -63,15 +81,30 @@ internal fun fallbackResponse(
         }
 
     if (raw.isBlank() || (expectsJson && json == null)) {
-        val received = if (raw.isBlank()) "empty" else if (html) "html" else "invalid"
+        val received =
+            if (raw.isBlank()) {
+                "empty"
+            } else if (html) {
+                "html"
+            } else {
+                "invalid"
+            }
         fallbackLogger.warn {
             "Invalid fallback host=${url.host} originalStatus=${original.code} expected=${if (expectsJson) "json" else "content"} received=$received"
         }
         throw IOException("Invalid response from ${url.host} (original HTTP ${original.code}, fallback $received)")
     }
 
-    val type = if (json != null) "application/json" else if (html) "text/html" else "text/plain"
-    return Response.Builder()
+    val type =
+        if (json != null) {
+            "application/json"
+        } else if (html) {
+            "text/html"
+        } else {
+            "text/plain"
+        }
+    return Response
+        .Builder()
         .request(request)
         .protocol(original.protocol)
         .code(status)
@@ -91,8 +124,14 @@ internal fun checkDocumentStatus(
     val host = original.request.url.host
     val reason =
         when (status) {
-            401 -> "Authentication required"
-            403 -> "Access denied by source"
+            401 -> {
+                "Authentication required"
+            }
+
+            403 -> {
+                "Access denied by source"
+            }
+
             429 -> {
                 val delay =
                     headers?.entries?.firstOrNull { it.key.equals("Retry-After", true) }?.value
@@ -100,9 +139,18 @@ internal fun checkDocumentStatus(
                 val seconds = delay?.toLongOrNull()?.takeIf { it >= 0 }
                 if (seconds == null) "Rate limited" else "Rate limited, retry after $seconds seconds"
             }
-            in 500..599 -> "Source unavailable"
-            in 300..499 -> "Source request failed"
-            else -> "Document status unavailable"
+
+            in 500..599 -> {
+                "Source unavailable"
+            }
+
+            in 300..499 -> {
+                "Source request failed"
+            }
+
+            else -> {
+                "Document status unavailable"
+            }
         }
     val code = if (status in 300..599) status else original.code
     throw IOException("$reason for $host (HTTP $code)")

@@ -93,8 +93,7 @@ internal fun plainValue(json: String): String? =
     }
 
 // JCEF serves in-memory HTML without a charset. Mark the UTF-8 bytes for Chromium.
-internal fun utf8Document(html: String): ByteArray =
-    html.removePrefix("\uFEFF").let { "\uFEFF$it".toByteArray(Charsets.UTF_8) }
+internal fun utf8Document(html: String): ByteArray = html.removePrefix("\uFEFF").let { "\uFEFF$it".toByteArray(Charsets.UTF_8) }
 
 fun CefBrowser.dispose() {
     stopLoad()

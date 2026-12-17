@@ -154,7 +154,10 @@ object BytecodeEditor {
                     return result
                 }
 
-                override fun getCommonSuperClass(type1: String, type2: String): String {
+                override fun getCommonSuperClass(
+                    type1: String,
+                    type2: String,
+                ): String {
                     val first = lineage(type1)
                     val second = lineage(type2)
                     first.firstOrNull { it in second }?.let { return it }

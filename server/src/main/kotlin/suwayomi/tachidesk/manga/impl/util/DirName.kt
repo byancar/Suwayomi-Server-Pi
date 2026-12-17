@@ -51,17 +51,20 @@ internal fun findOfflineSourceDirectory(
     val numericName = sourceId.toString()
     if (root.resolve(numericName).resolve(mangaDir).isDirectory) return numericName
 
-    return root.listFiles().orEmpty().singleOrNull { directory ->
-        val label = directory.name
-        val separator = label.lastIndexOf(" (")
-        if (separator <= 0 || !label.endsWith(')') || !directory.resolve(mangaDir).isDirectory) {
-            return@singleOrNull false
-        }
-        val name = label.substring(0, separator)
-        val lang = label.substring(separator + 2, label.lastIndex).lowercase()
-        // Check common extension revisions. Never infer ownership from the manga title alone.
-        (1..10).any { version -> generateHttpSourceId(name, lang, version) == sourceId }
-    }?.name
+    return root
+        .listFiles()
+        .orEmpty()
+        .singleOrNull { directory ->
+            val label = directory.name
+            val separator = label.lastIndexOf(" (")
+            if (separator <= 0 || !label.endsWith(')') || !directory.resolve(mangaDir).isDirectory) {
+                return@singleOrNull false
+            }
+            val name = label.substring(0, separator)
+            val lang = label.substring(separator + 2, label.lastIndex).lowercase()
+            // Check common extension revisions. Never infer ownership from the manga title alone.
+            (1..10).any { version -> generateHttpSourceId(name, lang, version) == sourceId }
+        }?.name
 }
 
 private suspend fun getMangaDir(mangaId: Int): String {

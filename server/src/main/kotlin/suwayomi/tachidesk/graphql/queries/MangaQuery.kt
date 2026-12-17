@@ -323,11 +323,17 @@ class MangaQuery {
                     return@transaction QueryResults(count, null, null, emptyList())
                 }
 
+                val fields = dataFetchingEnvironment.selectionSet
+                val description = fields.contains("nodes/description") || fields.contains("edges/node/description")
+                val projection =
+                    MangaTable.columns.filter {
+                        it != MangaTable.memo && (description || it != MangaTable.description)
+                    } + listOf(MangaUserTable.inLibrary, MangaUserTable.inLibraryAt)
                 val res =
                     if (libraryOnly) {
                         MangaUserTable
                             .innerJoin(MangaTable)
-                            .selectAll()
+                            .select(projection)
                             .where { (MangaUserTable.user eq userId) and (MangaUserTable.inLibrary eq true) }
                             .applyOps(
                                 userId,
@@ -335,7 +341,7 @@ class MangaQuery {
                                 if (libraryFilter) filter?.copy(inLibrary = null) else filter,
                             )
                     } else {
-                        MangaTable.getWithUserData(userId).selectAll().applyOps(userId, condition, filter)
+                        MangaTable.getWithUserData(userId).select(projection).applyOps(userId, condition, filter)
                     }
 
                 val baseSort = listOf(MangaOrder(MangaOrderBy.ID, SortOrder.ASC))
@@ -373,7 +379,9 @@ class MangaQuery {
         val selection = dataFetchingEnvironment.selectionSet
         val shareStats =
             listOf("unreadCount", "downloadCount", "bookmarkCount").any {
-                selection.contains("nodes/$it") || selection.contains("nodes/user/$it")
+                listOf("nodes", "edges/node").any { path ->
+                    selection.contains("$path/$it") || selection.contains("$path/user/$it")
+                }
             }
         val resultsAsType = queryResults.results.map { row -> MangaType(row).apply { shareChapterStats = shareStats } }
 

@@ -90,7 +90,7 @@ object DBManager {
 
         val dbConfig =
             DatabaseConfig {
-                warnLongQueriesDuration = 500
+                warnLongQueriesDuration = if (LibraryProbe.enabled) Long.MAX_VALUE else 500L
                 useNestedTransactions = true
                 @OptIn(ExperimentalKeywordApi::class)
                 preserveKeywordCasing = false
@@ -106,7 +106,7 @@ object DBManager {
             hikariDataSource = createHikariDataSource()
 
             return Database
-                .connect(hikariDataSource!!, databaseConfig = dbConfig)
+                .connect(LibraryProbe.wrap(hikariDataSource!!), databaseConfig = dbConfig)
         } else {
             when (serverConfig.databaseType.value) {
                 DatabaseType.POSTGRESQL -> {

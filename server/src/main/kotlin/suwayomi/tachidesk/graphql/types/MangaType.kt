@@ -96,7 +96,7 @@ class MangaType(
         row[MangaTable.initialized],
         row[MangaTable.artist],
         row[MangaTable.author],
-        row[MangaTable.description],
+        row.getOrNull(MangaTable.description),
         row[MangaTable.genre].toGenreList(),
         MangaStatus.valueOf(row[MangaTable.status]),
         UpdateStrategy.valueOf(row[MangaTable.updateStrategy]),
@@ -151,9 +151,13 @@ class MangaType(
 
     fun chapters(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterNodeList> {
         if (shareChapterStats && dataFetchingEnvironment.requestsOnlyTotal()) {
-            return dataFetchingEnvironment.getValueFromDataLoader<Int, MangaChapterStats>("ChapterFlagCountForMangaDataLoader", id).thenApply {
-                emptyList<ChapterType>().toNodeList().copy(totalCount = it.totalCount)
-            }
+            return dataFetchingEnvironment
+                .getValueFromDataLoader<Int, MangaChapterStats>(
+                    "ChapterFlagCountForMangaDataLoader",
+                    id,
+                ).thenApply {
+                    emptyList<ChapterType>().toNodeList().copy(totalCount = it.totalCount)
+                }
         }
         return dataFetchingEnvironment.getNodeListFromDataLoaders("ChaptersForMangaDataLoader", "ChapterCountForMangaDataLoader", id) {
             emptyList<ChapterType>().toNodeList().copy(totalCount = it)
