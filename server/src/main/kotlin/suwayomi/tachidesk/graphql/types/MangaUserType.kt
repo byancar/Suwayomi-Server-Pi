@@ -1,9 +1,10 @@
 package suwayomi.tachidesk.graphql.types
 
-import com.expediagroup.graphql.server.extensions.getValueFromDataLoader
 import graphql.schema.DataFetchingEnvironment
 import org.jetbrains.exposed.v1.core.ResultRow
 import suwayomi.tachidesk.graphql.dataLoaders.MangaChapterStats
+import suwayomi.tachidesk.graphql.dataLoaders.SummaryField
+import suwayomi.tachidesk.graphql.dataLoaders.summary
 import suwayomi.tachidesk.graphql.server.primitives.Node
 import suwayomi.tachidesk.manga.model.table.MangaUserTable
 import java.util.concurrent.CompletableFuture
@@ -20,26 +21,26 @@ class MangaUserType(
     )
 
     fun downloadCount(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<Int> =
-        dataFetchingEnvironment.getValueFromDataLoader<Int, MangaChapterStats>("ChapterFlagCountForMangaDataLoader", mangaId).thenApply {
+        dataFetchingEnvironment.summary<MangaChapterStats>(SummaryField.FLAGS, mangaId).thenApply {
             it.downloadCount
         }
 
     fun unreadCount(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<Int> =
-        dataFetchingEnvironment.getValueFromDataLoader<Int, MangaChapterStats>("ChapterFlagCountForMangaDataLoader", mangaId).thenApply {
+        dataFetchingEnvironment.summary<MangaChapterStats>(SummaryField.FLAGS, mangaId).thenApply {
             it.unreadCount
         }
 
     fun bookmarkCount(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<Int> =
-        dataFetchingEnvironment.getValueFromDataLoader<Int, MangaChapterStats>("ChapterFlagCountForMangaDataLoader", mangaId).thenApply {
+        dataFetchingEnvironment.summary<MangaChapterStats>(SummaryField.FLAGS, mangaId).thenApply {
             it.bookmarkCount
         }
 
     fun lastReadChapter(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterType?> =
-        dataFetchingEnvironment.getValueFromDataLoader("LastReadChapterForMangaDataLoader", mangaId)
+        dataFetchingEnvironment.summary(SummaryField.LAST, mangaId)
 
     fun latestReadChapter(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterType?> =
-        dataFetchingEnvironment.getValueFromDataLoader("LatestReadChapterForMangaDataLoader", mangaId)
+        dataFetchingEnvironment.summary(SummaryField.LATEST, mangaId)
 
     fun firstUnreadChapter(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterType?> =
-        dataFetchingEnvironment.getValueFromDataLoader("FirstUnreadChapterForMangaDataLoader", mangaId)
+        dataFetchingEnvironment.summary(SummaryField.UNREAD, mangaId)
 }

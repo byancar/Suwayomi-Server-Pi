@@ -58,6 +58,8 @@ class TachideskDataLoaderRegistryFactory {
     companion object {
         fun create(): KotlinDataLoaderRegistryFactory =
             KotlinDataLoaderRegistryFactory(
+                suwayomi.tachidesk.graphql.dataLoaders
+                    .LibrarySummaryLoader(),
                 MangaDataLoader(),
                 ChapterDataLoader(),
                 ChaptersForMangaDataLoader(),

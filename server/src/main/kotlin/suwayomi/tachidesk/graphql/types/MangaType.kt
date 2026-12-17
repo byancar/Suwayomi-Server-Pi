@@ -13,6 +13,9 @@ import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import graphql.schema.DataFetchingEnvironment
 import org.jetbrains.exposed.v1.core.ResultRow
 import suwayomi.tachidesk.graphql.dataLoaders.MangaChapterStats
+import suwayomi.tachidesk.graphql.dataLoaders.SummaryField
+import suwayomi.tachidesk.graphql.dataLoaders.SummaryKey
+import suwayomi.tachidesk.graphql.dataLoaders.summary
 import suwayomi.tachidesk.graphql.server.primitives.Cursor
 import suwayomi.tachidesk.graphql.server.primitives.Edge
 import suwayomi.tachidesk.graphql.server.primitives.Node
@@ -67,6 +70,8 @@ class MangaType(
             mangaId: Int,
             dataFetchingEnvironment: DataFetchingEnvironment,
         ) {
+            val summaries = dataFetchingEnvironment.getDataLoader<SummaryKey, Any>("LibrarySummaryLoader")
+            SummaryField.entries.forEach { summaries?.clear(SummaryKey(mangaId, it)) }
             dataFetchingEnvironment.getDataLoader<Int, MangaType>("MangaDataLoader")?.clear(mangaId)
 
             dataFetchingEnvironment.getDataLoader<Int, Int>("ChapterCountForMangaDataLoader")?.clear(mangaId)
@@ -109,55 +114,58 @@ class MangaType(
 
     @GraphQLDeprecated("Use user.downloadCount instead")
     fun downloadCount(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<Int> =
-        dataFetchingEnvironment.getValueFromDataLoader<Int, MangaChapterStats>("ChapterFlagCountForMangaDataLoader", id).thenApply {
+        dataFetchingEnvironment.summary<MangaChapterStats>(SummaryField.FLAGS, id).thenApply {
             it.downloadCount
         }
 
     @GraphQLDeprecated("Use user.unreadCount instead")
     fun unreadCount(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<Int> =
-        dataFetchingEnvironment.getValueFromDataLoader<Int, MangaChapterStats>("ChapterFlagCountForMangaDataLoader", id).thenApply {
+        dataFetchingEnvironment.summary<MangaChapterStats>(SummaryField.FLAGS, id).thenApply {
             it.unreadCount
         }
 
     @GraphQLDeprecated("Use user.bookmarkCount instead")
     fun bookmarkCount(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<Int> =
-        dataFetchingEnvironment.getValueFromDataLoader<Int, MangaChapterStats>("ChapterFlagCountForMangaDataLoader", id).thenApply {
+        dataFetchingEnvironment.summary<MangaChapterStats>(SummaryField.FLAGS, id).thenApply {
             it.bookmarkCount
         }
 
     fun hasDuplicateChapters(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<Boolean> =
-        dataFetchingEnvironment.getValueFromDataLoader("HasDuplicateChaptersForMangaDataLoader", id)
+        dataFetchingEnvironment.summary(SummaryField.DUPLICATES, id)
 
     @GraphQLDeprecated("Use user.lastReadChapter instead")
     fun lastReadChapter(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterType?> =
-        dataFetchingEnvironment.getValueFromDataLoader("LastReadChapterForMangaDataLoader", id)
+        dataFetchingEnvironment.summary(SummaryField.LAST, id)
 
     @GraphQLDeprecated("Use user.latestReadChapter instead")
     fun latestReadChapter(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterType?> =
-        dataFetchingEnvironment.getValueFromDataLoader("LatestReadChapterForMangaDataLoader", id)
+        dataFetchingEnvironment.summary(SummaryField.LATEST, id)
 
     fun latestFetchedChapter(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterType?> =
-        dataFetchingEnvironment.getValueFromDataLoader("LatestFetchedChapterForMangaDataLoader", id)
+        dataFetchingEnvironment.summary(SummaryField.FETCHED, id)
 
     fun latestUploadedChapter(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterType?> =
-        dataFetchingEnvironment.getValueFromDataLoader("LatestUploadedChapterForMangaDataLoader", id)
+        dataFetchingEnvironment.summary(SummaryField.UPLOADED, id)
 
     @GraphQLDeprecated("Use user.firstUnreadChapter instead")
     fun firstUnreadChapter(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterType?> =
-        dataFetchingEnvironment.getValueFromDataLoader("FirstUnreadChapterForMangaDataLoader", id)
+        dataFetchingEnvironment.summary(SummaryField.UNREAD, id)
 
     fun highestNumberedChapter(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterType?> =
-        dataFetchingEnvironment.getValueFromDataLoader("HighestNumberedChapterForMangaDataLoader", id)
+        dataFetchingEnvironment.summary(SummaryField.HIGHEST, id)
 
     fun chapters(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterNodeList> {
         if (shareChapterStats && dataFetchingEnvironment.requestsOnlyTotal()) {
             return dataFetchingEnvironment
-                .getValueFromDataLoader<Int, MangaChapterStats>(
-                    "ChapterFlagCountForMangaDataLoader",
-                    id,
-                ).thenApply {
+                .summary<MangaChapterStats>(SummaryField.FLAGS, id)
+                .thenApply {
                     emptyList<ChapterType>().toNodeList().copy(totalCount = it.totalCount)
                 }
+        }
+        if (dataFetchingEnvironment.requestsOnlyTotal()) {
+            return dataFetchingEnvironment.summary<Int>(SummaryField.TOTAL, id).thenApply {
+                emptyList<ChapterType>().toNodeList().copy(totalCount = it)
+            }
         }
         return dataFetchingEnvironment.getNodeListFromDataLoaders("ChaptersForMangaDataLoader", "ChapterCountForMangaDataLoader", id) {
             emptyList<ChapterType>().toNodeList().copy(totalCount = it)

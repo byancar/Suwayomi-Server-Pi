@@ -19,6 +19,7 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertAndGetId
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.jetbrains.exposed.v1.jdbc.update
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -31,6 +32,8 @@ import suwayomi.tachidesk.manga.impl.util.lang.EMPTY
 import suwayomi.tachidesk.manga.model.table.ChapterTable
 import suwayomi.tachidesk.manga.model.table.ChapterUserTable
 import suwayomi.tachidesk.manga.model.table.MangaTable
+import suwayomi.tachidesk.manga.model.table.MangaUserTable
+import suwayomi.tachidesk.server.database.LibrarySummaries
 import suwayomi.tachidesk.test.ApplicationTest
 import suwayomi.tachidesk.test.clearTables
 import suwayomi.tachidesk.test.createLibraryManga
@@ -121,6 +124,82 @@ class ChapterDataLoaderTest : ApplicationTest() {
             createdUserIds.add(userId)
             userId
         }
+
+    @Test
+    fun `summary view isolates users and invalidates changes in the writing transaction`() {
+        val manga = createLibraryManga("Shared")
+        val other = createUser("summary-reader")
+        val empty = createLibraryManga("Empty")
+        val first = insertChapter(manga, "First", 1, read = true, downloaded = true, bookmarked = true, chapterNumber = 0f, lastReadAt = 30)
+        val second = insertChapter(manga, "Second", 2, userId = null, chapterNumber = 0f)
+        val third = insertChapter(manga, "Third", 3, userId = null, chapterNumber = -1f)
+        transaction {
+            MangaUserTable.insert {
+                it[MangaUserTable.manga] = manga
+                it[MangaUserTable.user] = other
+                it[MangaUserTable.inLibrary] = true
+            }
+        }
+        insertChapterUser(second, other, read = true, lastReadAt = 90)
+        LibrarySummaries.rebuild()
+
+        fun summary(
+            id: Int,
+            user: Int,
+        ): List<Any?>? =
+            transaction {
+                val sql = """SELECT total_count,duplicates,highest,unread,downloads,bookmarks,last_read,latest_read,first_unread,uploaded,fetched
+                FROM library_summaries WHERE manga_id=? AND user_id=?"""
+                (connection.connection as java.sql.Connection).prepareStatement(sql).use { stmt ->
+                    stmt.setInt(1, id)
+                    stmt.setInt(2, user)
+                    stmt.executeQuery().use { rows ->
+                        if (rows.next()) (1..11).map { rows.getObject(it) } else null
+                    }
+                }
+            }
+        assertEquals(listOf(3, true, null, 2, 1, 1, first, first, second, third, third), summary(manga, 1))
+        assertEquals(listOf(3, true, null, 2, 0, 0, second, second, first, third, third), summary(manga, other))
+        assertEquals(listOf(0, false, null, 0, 0, 0, null, null, null, null, null), summary(empty, 1))
+        assertEquals(null, summary(empty, other))
+        transaction {
+            ChapterTable.deleteWhere { ChapterTable.id eq third }
+            assertEquals(null, summary(manga, 1))
+            assertEquals(null, summary(manga, other))
+            assertEquals(0, summary(empty, 1)?.first())
+            rollback()
+        }
+        assertEquals(3, summary(manga, other)?.first())
+        transaction {
+            ChapterTable.deleteWhere { ChapterTable.id eq first }
+        }
+        LibrarySummaries.drainPending()
+        assertEquals(listOf(2, false, null, 2, 0, 0, third, null, second, third, third), summary(manga, 1))
+        assertEquals(1, summary(manga, other)?.get(3))
+        insertChapterUser(third, 1, read = true, downloaded = true, bookmarked = true, lastReadAt = 50)
+        assertEquals(null, summary(manga, 1))
+        LibrarySummaries.drainPending()
+        assertEquals(listOf(2, false, null, 1, 1, 1, third, third, second, third, third), summary(manga, 1))
+        transaction {
+            ChapterUserTable.update({ ChapterUserTable.chapter eq third }) {
+                it[isRead] = false
+                it[isDownloaded] = false
+                it[isBookmarked] = false
+            }
+        }
+        assertEquals(null, summary(manga, 1))
+        LibrarySummaries.drainPending()
+        assertEquals(listOf(2, false, null, 2, 0, 0, third, null, second, third, third), summary(manga, 1))
+        transaction {
+            ChapterTable.update({ ChapterTable.id eq second }) {
+                it[chapter_number] = 10f
+            }
+        }
+        assertEquals(null, summary(manga, other))
+        LibrarySummaries.drainPending()
+        assertEquals(second, summary(manga, 1)?.get(2))
+        assertEquals(second, summary(manga, other)?.get(2))
+    }
 
     // -- firstChapterPerManga tests --
 
@@ -404,7 +483,7 @@ class ChapterDataLoaderTest : ApplicationTest() {
                 )
             }
 
-        // Same fetchedAt → tiebreak by sourceOrder DESC → Ch 3
+        // Same fetchedAt Ã¢â€ â€™ tiebreak by sourceOrder DESC Ã¢â€ â€™ Ch 3
         assertEquals("Ch 3", result[manga1]?.name)
     }
 

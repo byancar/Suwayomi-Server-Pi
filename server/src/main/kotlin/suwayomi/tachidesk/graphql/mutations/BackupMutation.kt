@@ -19,11 +19,23 @@ import suwayomi.tachidesk.manga.impl.backup.proto.ProtoBackupImport
 import suwayomi.tachidesk.manga.impl.backup.proto.models.Backup
 import suwayomi.tachidesk.server.JavalinSetup.future
 import suwayomi.tachidesk.server.user.UserPermission
+import suwayomi.tachidesk.server.user.UserRole
 import suwayomi.tachidesk.server.user.hasPermission
 import java.util.concurrent.CompletableFuture
 import kotlin.time.Duration.Companion.seconds
 
 class BackupMutation {
+    @RequireAuth
+    fun rebuildLibrarySummaries(
+        @GraphQLIgnore role: List<UserRole>,
+    ): CompletableFuture<Int> {
+        require(UserRole.ADMIN in role) { "Administrator role required" }
+        return future {
+            suwayomi.tachidesk.server.database.LibrarySummaries
+                .rebuild()
+        }
+    }
+
     data class RestoreBackupInput(
         val clientMutationId: String? = null,
         val backup: UploadedFile,

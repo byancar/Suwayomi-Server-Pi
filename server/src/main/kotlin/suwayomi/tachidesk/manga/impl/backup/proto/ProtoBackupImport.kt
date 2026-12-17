@@ -196,6 +196,11 @@ object ProtoBackupImport : ProtoBackupBase() {
             } finally {
                 if (syncMode.isSync) {
                     clearSyncingFlags(userId)
+                } else {
+                    runCatching {
+                        suwayomi.tachidesk.server.database.LibrarySummaries
+                            .drainPending()
+                    }.onFailure { logger.warn { "Summary refresh deferred to background worker" } }
                 }
                 logger.info { "restore($restoreId): finished with state ${getRestoreState(restoreId)?.toStatus()?.state}" }
                 cleanupRestoreState(restoreId)

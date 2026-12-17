@@ -139,6 +139,35 @@ class MangaChapterFieldsQueryTest : GraphQLTest() {
         }
     }
 
+    @Test
+    fun summaryAndFallbackReturnTheSameFields() {
+        val manga = createLibraryManga("Summary")
+        createFetchedChapters(manga, 3)
+        val query = """
+            query { manga(id: $manga) {
+                chapters { totalCount }
+                user { unreadCount bookmarkCount downloadCount lastReadChapter { id } firstUnreadChapter { id } }
+                highestNumberedChapter { id } latestUploadedChapter { id } latestFetchedChapter { id }
+                hasDuplicateChapters
+            } }
+        """
+        val before = graphql(query)
+        before.assertNoErrors()
+        graphql("mutation { rebuildLibrarySummaries }").assertNoErrors()
+        val after = graphql(query)
+        after.assertNoErrors()
+        assertEquals(before.data, after.data)
+    }
+
+    @Test
+    fun regularUsersCannotRebuildLibrarySummaries() {
+        val user =
+            suwayomi.tachidesk.server.user.UserType
+                .User(1, emptyList())
+        val response = graphql("mutation { rebuildLibrarySummaries }", user = user)
+        kotlin.test.assertTrue(!response.errors.isNullOrEmpty())
+    }
+
     @AfterEach
     internal fun tearDown() {
         clearTables(ChapterTable, MangaTable)
