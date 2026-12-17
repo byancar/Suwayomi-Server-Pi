@@ -19,6 +19,45 @@ jobs:
       - name: Validate Gradle Wrapper
         uses: gradle/actions/wrapper-validation@v5
 
+  security:
+    name: Critical dependency and configuration scan
+    needs: check_wrapper
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 25
+          distribution: zulu
+      - name: Resolve runtime dependencies for Trivy
+        run: |
+          cat > "$RUNNER_TEMP/lock.gradle" <<'EOF'
+          allprojects {
+              configurations.matching { it.name == 'runtimeClasspath' }.configureEach {
+                  resolutionStrategy.activateDependencyLocking()
+              }
+          }
+          EOF
+          ./gradlew -I "$RUNNER_TEMP/lock.gradle" :server:dependencies --configuration runtimeClasspath --write-locks > "$RUNNER_TEMP/runtime.txt"
+          if grep -q ' FAILED' "$RUNNER_TEMP/runtime.txt"; then
+            grep ' FAILED' "$RUNNER_TEMP/runtime.txt"
+            exit 1
+          fi
+          grep -q '=runtimeClasspath' server/gradle.lockfile
+      - name: Scan runtime dependencies and deployment configuration with Trivy
+        run: |
+          archive=trivy_0.77.0_Linux-64bit.tar.gz
+          curl --fail --silent --show-error --location --retry 3 "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  $RUNNER_TEMP/$archive" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" trivy
+          "$RUNNER_TEMP/trivy" fs --scanners vuln,misconfig --severity CRITICAL --exit-code 1 --no-progress --skip-dirs .gradle --skip-dirs .git .
+
   build:
     name: Build and test (${{ matrix.database }})
     needs: check_wrapper
