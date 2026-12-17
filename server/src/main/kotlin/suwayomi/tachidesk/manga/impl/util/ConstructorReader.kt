@@ -15,7 +15,10 @@ import com.googlecode.d2j.visitors.DexFileVisitor
 internal class ConstructorReader(
     private val delegate: BaseDexFileReader,
 ) : BaseDexFileReader by delegate {
-    override fun accept(visitor: DexFileVisitor, config: Int) {
+    override fun accept(
+        visitor: DexFileVisitor,
+        config: Int,
+    ) {
         delegate.accept(visitor, config)
         if (visitor is DexFileNode) restoreConstructors(visitor)
     }
@@ -30,8 +33,14 @@ internal fun restoreConstructors(file: DexFileNode) {
             val allocations = mutableMapOf<Int, String>()
             for ((index, stmt) in statements.withIndex()) {
                 when {
-                    stmt.op == null || stmt.op.canBranch() || stmt.op.canSwitch() || !stmt.op.canContinue() -> allocations.clear()
-                    stmt is TypeStmtNode && stmt.op == Op.NEW_INSTANCE -> allocations[stmt.a] = stmt.type
+                    stmt.op == null || stmt.op.canBranch() || stmt.op.canSwitch() || !stmt.op.canContinue() -> {
+                        allocations.clear()
+                    }
+
+                    stmt is TypeStmtNode && stmt.op == Op.NEW_INSTANCE -> {
+                        allocations[stmt.a] = stmt.type
+                    }
+
                     stmt is MethodStmtNode && stmt.method.name == "<init>" -> {
                         val allocated = allocations.remove(stmt.args.first()) ?: continue
                         val target = stmt.method

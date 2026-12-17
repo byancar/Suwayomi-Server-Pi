@@ -29,7 +29,13 @@ class ConversionTest {
             if (!declared) code.visitLabel(com.googlecode.d2j.DexLabel())
             code.visitMethodStmt(Op.INVOKE_DIRECT, intArrayOf(0), init)
             restoreConstructors(file)
-            val call = file.clzs.last().methods.single().codeNode.stmts.last() as MethodStmtNode
+            val call =
+                file.clzs
+                    .last()
+                    .methods
+                    .single()
+                    .codeNode.stmts
+                    .last() as MethodStmtNode
             assertEquals(init, call.method)
         }
     }
@@ -45,14 +51,34 @@ class ConversionTest {
         code.visitTypeStmt(Op.NEW_INSTANCE, 0, -1, "LChild;")
         code.visitMethodStmt(Op.INVOKE_DIRECT, intArrayOf(0, 1, 2, 3), init)
         restoreConstructors(file)
-        val forward = file.clzs.first().methods.single().codeNode
+        val forward =
+            file.clzs
+                .first()
+                .methods
+                .single()
+                .codeNode
         assertEquals(4, forward.totalRegister)
         assertEquals("LMiddle;", (forward.stmts.first() as MethodStmtNode).method.owner)
-        val middle = file.clzs[1].methods.single().codeNode
+        val middle =
+            file.clzs[1]
+                .methods
+                .single()
+                .codeNode
         assertEquals(init, (middle.stmts.first() as MethodStmtNode).method)
         restoreConstructors(file)
-        assertEquals(1, file.clzs.first().methods.size)
-        val call = file.clzs.last().methods.single().codeNode.stmts.last() as MethodStmtNode
+        assertEquals(
+            1,
+            file.clzs
+                .first()
+                .methods.size,
+        )
+        val call =
+            file.clzs
+                .last()
+                .methods
+                .single()
+                .codeNode.stmts
+                .last() as MethodStmtNode
         assertEquals("LChild;", call.method.owner)
     }
 
@@ -66,7 +92,13 @@ class ConversionTest {
         val failures = mutableListOf<String>()
         URLClassLoader(arrayOf(jar.toUri().toURL()), javaClass.classLoader).use { loader ->
             JarFile(jar.toFile()).use { archive ->
-                val names = archive.entries().asSequence().map { it.name }.filter { it.endsWith(".class") }.toList()
+                val names =
+                    archive
+                        .entries()
+                        .asSequence()
+                        .map { it.name }
+                        .filter { it.endsWith(".class") }
+                        .toList()
                 assertTrue(names.isNotEmpty())
                 System.getenv("SUWAYOMI_TEST_CLASS_COUNT")?.let { assertEquals(it.toInt(), names.size) }
                 for (name in names) {

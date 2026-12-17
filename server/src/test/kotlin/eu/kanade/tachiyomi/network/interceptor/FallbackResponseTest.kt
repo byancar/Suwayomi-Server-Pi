@@ -16,9 +16,15 @@ class FallbackResponseTest {
         path: String = "api/v1/items",
         headers: Map<String, String>? = null,
     ): Response? {
-        val request = Request.Builder().url("https://example.org/$path").header("Accept", accept).build()
+        val request =
+            Request
+                .Builder()
+                .url("https://example.org/$path")
+                .header("Accept", accept)
+                .build()
         val original =
-            Response.Builder()
+            Response
+                .Builder()
                 .request(request)
                 .protocol(Protocol.HTTP_2)
                 .code(403)
@@ -32,7 +38,9 @@ class FallbackResponseTest {
 
     @Test
     fun unwrapsViewerAndReplacesErrorHeaders() {
-        val html = """<html><head><meta name="color-scheme"></head><body><pre>{"x":"a  &amp; b"}</pre><div class="json-formatter-container"></div></body></html>"""
+        val html =
+            """<html><head><meta name="color-scheme"></head><body>""" +
+                """<pre>{"x":"a  &amp; b"}</pre><div class="json-formatter-container"></div></body></html>"""
         fallback(html)!!.use {
             assertEquals(200, it.code)
             assertEquals("application/json; charset=utf-8", it.header("Content-Type"))
@@ -69,7 +77,8 @@ class FallbackResponseTest {
     fun reportsSourceErrorsWithoutLeakingQueryOrRepeatingRequests() {
         val request = Request.Builder().url("https://example.org/api?key=secret").build()
         val original =
-            Response.Builder()
+            Response
+                .Builder()
                 .request(request)
                 .protocol(Protocol.HTTP_2)
                 .code(403)

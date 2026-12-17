@@ -325,9 +325,10 @@ class MangaQuery {
 
                 val fields = dataFetchingEnvironment.selectionSet
                 val description = fields.contains("nodes/description") || fields.contains("edges/node/description")
-                val projection = MangaTable.columns.filter {
-                    it != MangaTable.memo && (description || it != MangaTable.description)
-                } + listOf(MangaUserTable.inLibrary, MangaUserTable.inLibraryAt)
+                val projection =
+                    MangaTable.columns.filter {
+                        it != MangaTable.memo && (description || it != MangaTable.description)
+                    } + listOf(MangaUserTable.inLibrary, MangaUserTable.inLibraryAt)
                 val res =
                     if (libraryOnly) {
                         MangaUserTable

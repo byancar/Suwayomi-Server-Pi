@@ -23,7 +23,10 @@ internal object LibraryProbe {
     private val key = Any()
     private val current = ThreadLocal<Batch>()
 
-    private class Batch(val request: Long, val loader: String) {
+    private class Batch(
+        val request: Long,
+        val loader: String,
+    ) {
         val id = sequence.incrementAndGet()
         val queries = AtomicLong()
         val acquisition = AtomicLong()
@@ -36,9 +39,10 @@ internal object LibraryProbe {
         block: suspend CoroutineScope.() -> T,
     ) = future {
         if (!enabled) return@future block()
-        val request = synchronized(context) {
-            context.get<Long>(key) ?: sequence.incrementAndGet().also { context.put(key, it) }
-        }
+        val request =
+            synchronized(context) {
+                context.get<Long>(key) ?: sequence.incrementAndGet().also { context.put(key, it) }
+            }
         val batch = Batch(request, name)
         val start = System.nanoTime()
         try {
@@ -47,8 +51,16 @@ internal object LibraryProbe {
             val end = System.nanoTime()
             logger.info(
                 "library_batch request={} batch={} loader={} ids={} startNs={} endNs={} durationNs={} queries={} acquireNs={} {}",
-                request, batch.id, name, size, start, end, end - start, batch.queries.get(),
-                batch.acquisition.get(), DBManager.getPoolStats().orEmpty(),
+                request,
+                batch.id,
+                name,
+                size,
+                start,
+                end,
+                end - start,
+                batch.queries.get(),
+                batch.acquisition.get(),
+                DBManager.getPoolStats().orEmpty(),
             )
         }
     }
@@ -59,44 +71,55 @@ internal object LibraryProbe {
             override fun getConnection(): Connection {
                 val batch = current.get()
                 val start = System.nanoTime()
-                val connection = try {
-                    source.connection
-                } finally {
-                    batch?.acquisition?.addAndGet(System.nanoTime() - start)
-                }
+                val connection =
+                    try {
+                        source.connection
+                    } finally {
+                        batch?.acquisition?.addAndGet(System.nanoTime() - start)
+                    }
                 return monitor(connection, Connection::class.java)
             }
         }
     }
 
-    private fun <T> monitor(target: Any, type: Class<T>): T {
-        val proxy = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
-            val execute = method.name.startsWith("execute")
-            val start = if (execute) System.nanoTime() else 0L
-            val result = try {
-                method.invoke(target, *(args ?: emptyArray()))
-            } catch (e: InvocationTargetException) {
-                throw e.targetException
-            } finally {
-                if (execute) {
-                    val elapsed = System.nanoTime() - start
-                    val batch = current.get()
-                    val ordinal = batch?.queries?.incrementAndGet()
-                    if (elapsed > 100_000_000L) {
-                        logger.info(
-                            "library_slow request={} batch={} loader={} ordinal={} method={} durationNs={}",
-                            batch?.request, batch?.id, batch?.loader, ordinal, method.name, elapsed,
-                        )
+    private fun <T> monitor(
+        target: Any,
+        type: Class<T>,
+    ): T {
+        val proxy =
+            Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
+                val execute = method.name.startsWith("execute")
+                val start = if (execute) System.nanoTime() else 0L
+                val result =
+                    try {
+                        method.invoke(target, *(args ?: emptyArray()))
+                    } catch (e: InvocationTargetException) {
+                        throw e.targetException
+                    } finally {
+                        if (execute) {
+                            val elapsed = System.nanoTime() - start
+                            val batch = current.get()
+                            val ordinal = batch?.queries?.incrementAndGet()
+                            if (elapsed > 100_000_000L) {
+                                logger.info(
+                                    "library_slow request={} batch={} loader={} ordinal={} method={} durationNs={}",
+                                    batch?.request,
+                                    batch?.id,
+                                    batch?.loader,
+                                    ordinal,
+                                    method.name,
+                                    elapsed,
+                                )
+                            }
+                        }
                     }
+                when (result) {
+                    is CallableStatement -> monitor(result, CallableStatement::class.java)
+                    is PreparedStatement -> monitor(result, PreparedStatement::class.java)
+                    is Statement -> monitor(result, Statement::class.java)
+                    else -> result
                 }
             }
-            when (result) {
-                is CallableStatement -> monitor(result, CallableStatement::class.java)
-                is PreparedStatement -> monitor(result, PreparedStatement::class.java)
-                is Statement -> monitor(result, Statement::class.java)
-                else -> result
-            }
-        }
         return type.cast(proxy)
     }
 }

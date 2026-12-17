@@ -11,8 +11,8 @@ import kotlinx.serialization.json.JsonObject
 import org.jetbrains.exposed.v1.core.count
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.batchInsert
-import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.jupiter.api.AfterEach
 import suwayomi.tachidesk.manga.impl.util.lang.EMPTY
@@ -91,15 +91,16 @@ class MangaChapterFieldsQueryTest : GraphQLTest() {
     fun totalsWithAliasesAndFragments() {
         createFetchedChapters(createLibraryManga("Test"), 3)
         for (path in listOf("nodes { ...Stats }", "edges { node { ...Stats } }")) {
-            val result = graphql(
-                """
-                query { mangas(condition: {inLibrary: true}) { $path } }
-                fragment Stats on MangaType {
-                    counts: chapters { totalCount }
-                    user { pending: unreadCount }
-                }
-                """.trimIndent(),
-            )
+            val result =
+                graphql(
+                    """
+                    query { mangas(condition: {inLibrary: true}) { $path } }
+                    fragment Stats on MangaType {
+                        counts: chapters { totalCount }
+                        user { pending: unreadCount }
+                    }
+                    """.trimIndent(),
+                )
             result.assertNoErrors()
             val keys = if (path.startsWith("nodes")) arrayOf("nodes", "0") else arrayOf("edges", "0", "node")
             assertEquals(3, result.dataPath("mangas", *keys, "counts", "totalCount"))
@@ -118,17 +119,18 @@ class MangaChapterFieldsQueryTest : GraphQLTest() {
             repeat(25) { round ->
                 for (method in listOf(round % 2, 1 - round % 2)) {
                     val start = System.nanoTime()
-                    val result = if (method == 0) {
-                        ChapterTable.select(count).where { ChapterTable.manga eq id }.single()[count]
-                    } else {
-                        jdbc.prepareStatement("SELECT count(id) FROM chapter WHERE manga = ?").use { statement ->
-                            statement.setInt(1, id)
-                            statement.executeQuery().use { rows ->
-                                check(rows.next())
-                                rows.getLong(1)
+                    val result =
+                        if (method == 0) {
+                            ChapterTable.select(count).where { ChapterTable.manga eq id }.single()[count]
+                        } else {
+                            jdbc.prepareStatement("SELECT count(id) FROM chapter WHERE manga = ?").use { statement ->
+                                statement.setInt(1, id)
+                                statement.executeQuery().use { rows ->
+                                    check(rows.next())
+                                    rows.getLong(1)
+                                }
                             }
                         }
-                    }
                     if (round >= 4) times[method].add(System.nanoTime() - start)
                     assertEquals(256L, result)
                 }

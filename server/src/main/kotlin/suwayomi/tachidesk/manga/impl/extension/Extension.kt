@@ -89,7 +89,9 @@ import kotlin.io.path.walk
 internal fun differentJar(
     installed: Path,
     candidate: Path,
-): Boolean = installed.isRegularFile() && java.nio.file.Files.mismatch(installed, candidate) != -1L
+): Boolean =
+    installed.isRegularFile() && java.nio.file.Files
+        .mismatch(installed, candidate) != -1L
 
 internal suspend fun installCandidate(
     activate: suspend () -> Unit,
@@ -105,7 +107,10 @@ internal suspend fun installCandidate(
     retire()
 }
 
-internal fun checkJarTarget(target: Path, existing: Path?) {
+internal fun checkJarTarget(
+    target: Path,
+    existing: Path?,
+) {
     check(target.toAbsolutePath().normalize() != existing?.toAbsolutePath()?.normalize()) {
         "Extension can't be updated to the same version. Reinstall the extension instead"
     }
@@ -386,7 +391,9 @@ object Extension {
 
         val previous = extension?.takeIf { it[ExtensionTable.isInstalled] }
         val oldJarFile = previous?.let { getJarPath(it) }
-        if (previous != null && extPackage is ExtensionPackage.Jar && metadata.versionCode.toLong() == previous[ExtensionTable.versionCode]) {
+        if (previous != null && extPackage is ExtensionPackage.Jar &&
+            metadata.versionCode.toLong() == previous[ExtensionTable.versionCode]
+        ) {
             val changed = differentJar(getJarPath(previous), extPackage.file)
             extPackage.file.deleteIfExists()
             if (changed) error("Another JAR has the same version but different contents. The installed JAR was preserved.")
@@ -453,7 +460,9 @@ object Extension {
                 emptyList()
             } else {
                 transaction {
-                    SourceTable.select(SourceTable.id).where { SourceTable.extension eq previous[ExtensionTable.id] }
+                    SourceTable
+                        .select(SourceTable.id)
+                        .where { SourceTable.extension eq previous[ExtensionTable.id] }
                         .map { it[SourceTable.id].value }
                 }
             }

@@ -151,9 +151,13 @@ class MangaType(
 
     fun chapters(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterNodeList> {
         if (shareChapterStats && dataFetchingEnvironment.requestsOnlyTotal()) {
-            return dataFetchingEnvironment.getValueFromDataLoader<Int, MangaChapterStats>("ChapterFlagCountForMangaDataLoader", id).thenApply {
-                emptyList<ChapterType>().toNodeList().copy(totalCount = it.totalCount)
-            }
+            return dataFetchingEnvironment
+                .getValueFromDataLoader<Int, MangaChapterStats>(
+                    "ChapterFlagCountForMangaDataLoader",
+                    id,
+                ).thenApply {
+                    emptyList<ChapterType>().toNodeList().copy(totalCount = it.totalCount)
+                }
         }
         return dataFetchingEnvironment.getNodeListFromDataLoaders("ChaptersForMangaDataLoader", "ChapterCountForMangaDataLoader", id) {
             emptyList<ChapterType>().toNodeList().copy(totalCount = it)

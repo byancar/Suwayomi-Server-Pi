@@ -93,7 +93,8 @@ object PackageTools {
                 """.trimIndent()
             }
             handler.dump(errorFile, emptyArray<String>())
-            java.nio.file.Files.deleteIfExists(jarFile)
+            java.nio.file.Files
+                .deleteIfExists(jarFile)
             error("DEX conversion failed. See the extension conversion report.")
         } else {
             BytecodeEditor.fixAndroidClasses(jarFile)

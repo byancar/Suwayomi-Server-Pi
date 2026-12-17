@@ -11,8 +11,8 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
 import eu.kanade.tachiyomi.source.online.HttpSource
 import io.github.oshai.kotlinlogging.KotlinLogging
-import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import suwayomi.tachidesk.manga.impl.util.PackageTools.loadExtensionSources
@@ -30,7 +30,10 @@ object GetSource {
     private val sourceCache = ConcurrentHashMap<Long, Source>()
     private val applicationDirs: ApplicationDirs by injectLazy()
 
-    private suspend fun getSource(sourceId: Long, joined: ResultRow?): Source? {
+    private suspend fun getSource(
+        sourceId: Long,
+        joined: ResultRow?,
+    ): Source? {
         val cachedResult: Source? = sourceCache[sourceId]
         if (cachedResult != null) {
             return cachedResult
@@ -64,7 +67,10 @@ object GetSource {
 
     suspend fun getSourceOrNull(sourceId: Long): Source? = getSourceOrNull(sourceId, null)
 
-    internal suspend fun getSourceOrNull(sourceId: Long, joined: ResultRow?): Source? =
+    internal suspend fun getSourceOrNull(
+        sourceId: Long,
+        joined: ResultRow?,
+    ): Source? =
         try {
             getSource(sourceId, joined)
         } catch (e: Exception) {
