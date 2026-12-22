@@ -42,7 +42,7 @@ Before switching images, save the Compose file and stop only Suwayomi. Once H2 h
 
 ## Offline reading
 
-`fetchChapterPages` checks `ChapterForDownload` and `ChapterDownloadHelper` before requesting pages from the source. When an extension disappears, its numeric ID becomes the fallback name. Starting with v2.4.2520, `DirName.kt` first looks for the numeric directory, then tries to reconstruct the ID from `Name (LANGUAGE)` and revisions 1 through 10. If the source metadata is still in the database, it uses that name before scanning. When the extension was uninstalled, it matches same-title source directories against the manga's downloaded chapter names; ambiguous matches are not guessed. See the [directory tests](../server/src/test/kotlin/suwayomi/tachidesk/OfflineSourceDirectoryTest.kt) and the [fetchChapterPages regression tests](../server/src/test/kotlin/suwayomi/tachidesk/graphql/OfflineChapterReadingTest.kt).
+`fetchChapterPages` checks `ChapterForDownload` and `ChapterDownloadHelper` before requesting pages from the source. Upstream's `StubSourceTable` retains a source's name and language after its extension is uninstalled, so `getSourceOrStub` can resolve the original `Name (LANGUAGE)` directory. `DirName.kt` falls back to the numeric directory, hashes for revisions 1 through 10, retained `SourceTable` metadata, and matching same-title directories by the manga's downloaded chapter names. Ambiguous candidates are not guessed. See the [directory tests](../server/src/test/kotlin/suwayomi/tachidesk/OfflineSourceDirectoryTest.kt) and the [fetchChapterPages regression tests](../server/src/test/kotlin/suwayomi/tachidesk/graphql/OfflineChapterReadingTest.kt).
 
 ## WebView and recovery
 

@@ -10,6 +10,8 @@ package suwayomi.tachidesk.graphql
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
+import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertAndGetId
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -22,6 +24,7 @@ import suwayomi.tachidesk.manga.model.table.ChapterTable
 import suwayomi.tachidesk.manga.model.table.ChapterUserTable
 import suwayomi.tachidesk.manga.model.table.MangaTable
 import suwayomi.tachidesk.manga.model.table.MangaUserTable
+import suwayomi.tachidesk.manga.model.table.StubSourceTable
 import suwayomi.tachidesk.test.GraphQLTest
 import suwayomi.tachidesk.test.clearTables
 import suwayomi.tachidesk.test.createLibraryManga
@@ -93,6 +96,31 @@ class OfflineChapterReadingTest : GraphQLTest() {
         }
     }
 
+    @Test
+    fun `fetchChapterPages uses the preserved stub source name after the extension is uninstalled`() {
+        val (mangaId, chapterId) =
+            createOfflineChapter(
+                title = "OFFLINE_SOURCE_STUB_NAME_TEST",
+                isDownloaded = true,
+                pageCount = 2,
+            )
+        transaction {
+            StubSourceTable.insert {
+                it[id] = 7387610647818309943L
+                it[name] = "Legacy Reader"
+                it[lang] = "pt-br"
+            }
+        }
+
+        val response = fetchChapterPages(chapterId)
+
+        response.assertNoErrors()
+        val pages = response.dataPath("fetchChapterPages", "pages") as List<*>
+        assertEquals(2, pages.size)
+        assertEquals("/api/v1/manga/$mangaId/chapter/1/page/0", pages[0])
+        assertEquals("/api/v1/manga/$mangaId/chapter/1/page/1", pages[1])
+    }
+
     private fun createOfflineChapter(
         title: String,
         isDownloaded: Boolean,
@@ -154,6 +182,9 @@ class OfflineChapterReadingTest : GraphQLTest() {
     internal fun tearDown() {
         createdDownloadDirs.forEach { it.deleteRecursively() }
         createdDownloadDirs.clear()
+        transaction {
+            StubSourceTable.deleteWhere { StubSourceTable.id eq 7387610647818309943L }
+        }
         clearTables(
             ChapterUserTable,
             ChapterTable,

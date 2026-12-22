@@ -17,6 +17,7 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
 import suwayomi.tachidesk.manga.impl.util.source.GetSource
+import suwayomi.tachidesk.manga.impl.util.source.StubSource
 import suwayomi.tachidesk.manga.model.dataclass.ChapterDataClass
 import suwayomi.tachidesk.manga.model.table.ChapterTable
 import suwayomi.tachidesk.manga.model.table.MangaTable
@@ -107,8 +108,16 @@ private suspend fun getMangaDir(mangaId: Int): String {
             val mangaEntry = MangaTable.selectAll().where { MangaTable.id eq mangaId }.first()
             mangaEntry[MangaTable.title] to mangaEntry[MangaTable.sourceReference]
         }
-    val source = GetSource.getSourceOrNull(sourceId)
-    if (source != null) return getMangaDir(title, source.toString())
+    val source = GetSource.getSourceOrStub(sourceId)
+    val mangaDir = SafePath.buildValidFilename(title)
+    val root = File(applicationDirs.mangaDownloadsRoot)
+
+    // The stub carries the source name/lang preserved by upstream after the extension is
+    // uninstalled. Without that metadata it falls back to the numeric source ID.
+    val knownSourceDir = SafePath.buildValidFilename(source.toString())
+    if (source !is StubSource || withIOContext { root.resolve(knownSourceDir).resolve(mangaDir).isDirectory }) {
+        return "$knownSourceDir/$mangaDir"
+    }
 
     val sourceDisplayName =
         suspendTransaction {
@@ -118,8 +127,6 @@ private suspend fun getMangaDir(mangaId: Int): String {
                 .firstOrNull()
                 ?.let { "${it[SourceTable.name]} (${it[SourceTable.lang].uppercase()})" }
         }
-    val mangaDir = SafePath.buildValidFilename(title)
-    val root = File(applicationDirs.mangaDownloadsRoot)
 
     // The source record can outlive a broken extension installation. Its metadata is enough to
     // locate the original directory without loading the extension.
