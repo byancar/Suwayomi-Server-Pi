@@ -2,7 +2,7 @@
 
 Suwayomi-Server-Pi is an independently maintained fork of [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server) focused on **ARM64 (AArch64)**, especially Orange Pi boards running 64-bit Linux.
 
-Suwayomi-Server-Pi complements the original Suwayomi-Server project and does not replace it. A daily workflow keeps `master` in sync with the original repository and opens a pull request to review new changes before they reach `release/orangepi`.
+Suwayomi-Server-Pi complements the original Suwayomi-Server project and does not replace it. A weekly workflow keeps `master` in sync with the original repository and opens a pull request to review new changes before they reach `release/orangepi`.
 
 | Build                                                                                         | Stable                                                                                                                                                                   | Preview                                                                                                                                                                                                                                           | Support Server |
 |-----------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------|
