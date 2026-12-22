@@ -22,7 +22,10 @@ allprojects {
     repositories {
         mavenCentral()
         google()
-        maven("https://github.com/Suwayomi/Suwayomi-Server/raw/android-jar/")
+        // Upstream replaces android-jar 1.0.0 in place on its android-jar branch. Pin the
+        // revision matching this branch's AndroidCompat sources so Gradle cannot reuse a
+        // cached artifact compiled against a different stub set.
+        maven("https://raw.githubusercontent.com/Suwayomi/Suwayomi-Server/adb5578fe47f7098b861386635b53e5dec32ea46/")
         maven("https://jitpack.io")
         maven("https://jogamp.org/deployment/maven")
         maven("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")

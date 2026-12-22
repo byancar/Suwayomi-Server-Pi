@@ -18,6 +18,10 @@ A push to the release branch triggers a build using the full Git history and JDK
 
 After both images are published, CI tags the release commit as `v2.4.N-orangepi`. The suffix keeps Git tags separate from upstream releases.
 
+Only `CI Pull Request`, `Review upstream changes`, and `Package Suwayomi for Orange Pi` are active in this fork. The upstream `CI build` and `GitHub Wiki upload` workflows are disabled in the repository's Actions settings: syncing the upstream `master` mirror must not publish upstream preview artifacts or wiki pages. The scheduled sync pushes that mirror with `GITHUB_TOKEN`, which does not trigger other workflows; do not push the mirror manually with a personal credential.
+
+Upstream publishes `com.github.Suwayomi:android-jar:1.0.0` from its mutable `android-jar` branch without bumping the version. `build.gradle.kts` pins that Maven repository to commit `adb5578fe47f7098b861386635b53e5dec32ea46`, which matches the merged AndroidCompat sources and avoids Gradle reusing a stale cached jar. Move the pin forward with future AndroidCompat syncs.
+
 | Variant | Rolling tag | Pinned tag |
 | --- | --- | --- |
 | Lite | `orangepi` | `orangepi-v2.4.N` |
