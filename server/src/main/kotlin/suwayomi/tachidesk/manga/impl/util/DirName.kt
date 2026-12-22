@@ -13,12 +13,15 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
 import suwayomi.tachidesk.manga.impl.util.source.GetSource
+import suwayomi.tachidesk.manga.impl.util.source.StubSource
 import suwayomi.tachidesk.manga.model.dataclass.ChapterDataClass
 import suwayomi.tachidesk.manga.model.table.ChapterTable
 import suwayomi.tachidesk.manga.model.table.MangaTable
+import suwayomi.tachidesk.manga.model.table.SourceTable
 import suwayomi.tachidesk.server.ApplicationDirs
 import uy.kohesive.injekt.injectLazy
 import xyz.nulldev.androidcompat.util.SafePath
@@ -42,29 +45,61 @@ private fun getMangaDir(
     return "$sourceDir/$mangaDir"
 }
 
+private fun matchesSourceId(
+    label: String,
+    sourceId: Long,
+): Boolean {
+    val separator = label.lastIndexOf(" (")
+    if (separator <= 0 || !label.endsWith(')')) return false
+
+    val name = label.substring(0, separator)
+    val lang = label.substring(separator + 2, label.lastIndex).lowercase()
+    // Check common extension revisions.
+    return (1..10).any { version -> generateHttpSourceId(name, lang, version) == sourceId }
+}
+
+private fun countDownloadedChapters(
+    mangaDirectory: File,
+    chapterDirs: Set<String>,
+): Int =
+    mangaDirectory.listFiles().orEmpty().count { file ->
+        file.name in chapterDirs || file.name.removeSuffix(".cbz") in chapterDirs
+    }
+
 // HttpSource names its download directory "Name (LANG)". A missing extension only gives us its ID.
 internal fun findOfflineSourceDirectory(
     root: File,
     mangaDir: String,
     sourceId: Long,
+): String? = findOfflineSourceDirectory(root, mangaDir, sourceId, emptySet())
+
+internal fun findOfflineSourceDirectory(
+    root: File,
+    mangaDir: String,
+    sourceId: Long,
+    chapterDirs: Set<String>,
 ): String? {
     val numericName = sourceId.toString()
     if (root.resolve(numericName).resolve(mangaDir).isDirectory) return numericName
 
-    return root
-        .listFiles()
-        .orEmpty()
-        .singleOrNull { directory ->
-            val label = directory.name
-            val separator = label.lastIndexOf(" (")
-            if (separator <= 0 || !label.endsWith(')') || !directory.resolve(mangaDir).isDirectory) {
-                return@singleOrNull false
-            }
-            val name = label.substring(0, separator)
-            val lang = label.substring(separator + 2, label.lastIndex).lowercase()
-            // Check common extension revisions. Never infer ownership from the manga title alone.
-            (1..10).any { version -> generateHttpSourceId(name, lang, version) == sourceId }
-        }?.name
+    val candidates = root.listFiles().orEmpty().filter { it.isDirectory && it.resolve(mangaDir).isDirectory }
+    if (candidates.isEmpty()) return null
+
+    // HttpSource generates its ID from its name, language and revision. This does not work for
+    // sources with custom IDs (or source directories created under an old name), so fall back to
+    // identifying the source by the manga's downloaded chapter files.
+    val identifiedCandidates = candidates.filter { matchesSourceId(it.name, sourceId) }
+    if (identifiedCandidates.size == 1) return identifiedCandidates.single().name
+
+    val plausibleCandidates = identifiedCandidates.ifEmpty { candidates }
+    if (chapterDirs.isEmpty()) return null
+
+    val scoredCandidates =
+        plausibleCandidates
+            .map { it to countDownloadedChapters(it.resolve(mangaDir), chapterDirs) }
+            .filter { (_, matches) -> matches > 0 }
+    val bestScore = scoredCandidates.maxOfOrNull { it.second } ?: return null
+    return scoredCandidates.singleOrNull { it.second == bestScore }?.first?.name
 }
 
 private suspend fun getMangaDir(mangaId: Int): String {
@@ -73,29 +108,70 @@ private suspend fun getMangaDir(mangaId: Int): String {
             val mangaEntry = MangaTable.selectAll().where { MangaTable.id eq mangaId }.first()
             mangaEntry[MangaTable.title] to mangaEntry[MangaTable.sourceReference]
         }
-    val source = GetSource.getSourceOrNull(sourceId)
-    if (source != null) return getMangaDir(title, source.toString())
-
+    val source = GetSource.getSourceOrStub(sourceId)
     val mangaDir = SafePath.buildValidFilename(title)
+    val root = File(applicationDirs.mangaDownloadsRoot)
+
+    // The stub carries the source name/lang preserved by upstream after the extension is
+    // uninstalled. Without that metadata it falls back to the numeric source ID.
+    val knownSourceDir = SafePath.buildValidFilename(source.toString())
+    if (source !is StubSource || withIOContext { root.resolve(knownSourceDir).resolve(mangaDir).isDirectory }) {
+        return "$knownSourceDir/$mangaDir"
+    }
+
+    val sourceDisplayName =
+        suspendTransaction {
+            SourceTable
+                .selectAll()
+                .where { SourceTable.id eq sourceId }
+                .firstOrNull()
+                ?.let { "${it[SourceTable.name]} (${it[SourceTable.lang].uppercase()})" }
+        }
+
+    // The source record can outlive a broken extension installation. Its metadata is enough to
+    // locate the original directory without loading the extension.
+    if (sourceDisplayName != null) {
+        val sourceDir = SafePath.buildValidFilename(sourceDisplayName)
+        if (withIOContext { root.resolve(sourceDir).resolve(mangaDir).isDirectory }) {
+            return "$sourceDir/$mangaDir"
+        }
+    }
+
     val sourceDir =
-        withIOContext {
-            findOfflineSourceDirectory(File(applicationDirs.mangaDownloadsRoot), mangaDir, sourceId)
-        } ?: sourceId.toString()
+        withIOContext { findOfflineSourceDirectory(root, mangaDir, sourceId) }
+            ?: run {
+                val chapterDirs = getChapterDownloadDirNames(mangaId)
+                withIOContext { findOfflineSourceDirectory(root, mangaDir, sourceId, chapterDirs) }
+            } ?: sourceId.toString()
     return "$sourceDir/$mangaDir"
 }
+
+private fun getChapterDirName(
+    title: String,
+    scanlator: String?,
+): String =
+    SafePath.buildValidFilename(
+        when {
+            scanlator != null -> "${scanlator}_$title"
+            else -> title
+        },
+    )
+
+private suspend fun getChapterDownloadDirNames(mangaId: Int): Set<String> =
+    suspendTransaction {
+        ChapterTable
+            .select(ChapterTable.name, ChapterTable.scanlator)
+            .where { ChapterTable.manga eq mangaId }
+            .map { getChapterDirName(it[ChapterTable.name], it[ChapterTable.scanlator]) }
+            .toSet()
+    }
 
 private suspend fun getChapterDir(
     mangaId: Int,
     title: String,
     scanlator: String?,
 ): String {
-    val chapterDir =
-        SafePath.buildValidFilename(
-            when {
-                scanlator != null -> "${scanlator}_$title"
-                else -> title
-            },
-        )
+    val chapterDir = getChapterDirName(title, scanlator)
 
     return getMangaDir(mangaId) + "/" + chapterDir
 }
