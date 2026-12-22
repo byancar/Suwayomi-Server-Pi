@@ -73,6 +73,26 @@ class UnreadWithoutUserRowTest : GraphQLTest() {
     }
 
     @Test
+    fun libraryTotalsIncludeReadChaptersAndEmptyManga() {
+        createMangaWithFetchedChapters()
+        createLibraryManga("Empty")
+        val response =
+            graphql(
+                """
+                query {
+                    mangas(condition: { inLibrary: true }) {
+                        nodes { chapters { totalCount } user { unreadCount } }
+                    }
+                }
+                """.trimIndent(),
+            )
+        response.assertNoErrors()
+        assertEquals(4, response.dataPath("mangas", "nodes", "0", "chapters", "totalCount"))
+        assertEquals(3, response.dataPath("mangas", "nodes", "0", "user", "unreadCount"))
+        assertEquals(0, response.dataPath("mangas", "nodes", "1", "chapters", "totalCount"))
+    }
+
+    @Test
     fun unreadChaptersIncludeChaptersWithoutUserRow() {
         val (mangaId, chapterIds) = createMangaWithFetchedChapters()
 

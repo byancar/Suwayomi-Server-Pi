@@ -15,7 +15,7 @@ import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import suwayomi.tachidesk.server.database.migration.helpers.toSqlName
 
 @Suppress("ClassName", "unused")
-class M0069_AddStubSourceTable : Migration() {
+class M0070_AddStubSourceTable : Migration() {
     private class StubSourceTable : IdTable<Long>() {
         override val id = long("id").entityId().uniqueIndex()
         val name = varchar("name", 128)

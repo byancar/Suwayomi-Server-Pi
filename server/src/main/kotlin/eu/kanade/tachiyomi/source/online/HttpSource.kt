@@ -22,6 +22,16 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.security.MessageDigest
 
+internal fun generateHttpSourceId(
+    name: String,
+    lang: String,
+    versionId: Int,
+): Long {
+    val key = "${name.lowercase()}/$lang/$versionId"
+    val bytes = MessageDigest.getInstance("MD5").digest(key.toByteArray())
+    return (0..7).map { bytes[it].toLong() and 0xff shl 8 * (7 - it) }.reduce(Long::or) and Long.MAX_VALUE
+}
+
 /**
  * A simple implementation for sources from a website.
  */
@@ -98,11 +108,7 @@ abstract class HttpSource : CatalogueSource {
         name: String,
         lang: String,
         versionId: Int,
-    ): Long {
-        val key = "${name.lowercase()}/$lang/$versionId"
-        val bytes = MessageDigest.getInstance("MD5").digest(key.toByteArray())
-        return (0..7).map { bytes[it].toLong() and 0xff shl 8 * (7 - it) }.reduce(Long::or) and Long.MAX_VALUE
-    }
+    ): Long = generateHttpSourceId(name, lang, versionId)
 
     /**
      * Headers builder for requests. Implementations can override this method for custom headers.

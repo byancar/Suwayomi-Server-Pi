@@ -26,6 +26,9 @@ main() {
   set -- "${POSITIONAL_ARGS[@]}"
 
   OS="$1"
+  if [ "$OS" = debian-arm64 ] && [ "$(dpkg --print-architecture)" != arm64 ]; then
+    error $LINENO "The debian-arm64 target requires an arm64 build host" 1
+  fi
   JAR="$(ls server/build/*.jar | tail -n1)" || error $LINENO "No JAR found in server/build/" 1
   RELEASE_NAME="$(echo "${JAR%.*}" | xargs basename)-$OS"
   RELEASE_VERSION=$(echo "$JAR" | grep -oP "v\K[0-9]+\.[0-9]+\.[0-9]+")
@@ -47,9 +50,9 @@ main() {
   ZULU_RELEASE="zulu${JRE_ZULU%_*}" # e.g. zulu25.30.17
 
   case "$OS" in
-    debian-all)
+    debian-all|debian-arm64)
       RELEASE="$RELEASE_NAME.deb"
-      make_deb_package
+      make_deb_package "${OS#debian-}"
       move_release_to_output_dir
       ;;
     appimage)
@@ -221,6 +224,11 @@ make_macos_bundle() {
 # https://wiki.debian.org/SimplePackagingTutorial
 # https://www.debian.org/doc/manuals/packaging-tutorial/packaging-tutorial.pdf
 make_deb_package() {
+  local architecture="$1"
+  local build_type=all
+  if [ "$architecture" = arm64 ]; then
+    build_type=any
+  fi
   #behind $RELEASE_VERSION is hyphen "-"
   local source_dir="suwayomi-server-$RELEASE_VERSION"
   #behind $RELEASE_VERSION is underscore "_"
@@ -242,10 +250,13 @@ make_deb_package() {
     sudo apt install devscripts build-essential dh-exec || error $LINENO "Failed to install build deps" 1
   fi
   cd "$RELEASE_NAME/$source_dir/" || error $LINENO "Failed to change directory" 1
-  dpkg-buildpackage --no-sign --build=all || error $LINENO "Debian package build failed" 1
+  if [ "$architecture" = arm64 ]; then
+    sed -i 's/^Architecture: all$/Architecture: arm64/' debian/control || error $LINENO "Failed to set package architecture" 1
+  fi
+  dpkg-buildpackage --no-sign --build="$build_type" || error $LINENO "Debian package build failed" 1
   cd - || error $LINENO "Failed to return to previous directory" 1
 
-  local deb="suwayomi-server_$RELEASE_VERSION-1_all.deb"
+  local deb="suwayomi-server_${RELEASE_VERSION}-1_${architecture}.deb"
   mv "$RELEASE_NAME/$deb" "$RELEASE" || error $LINENO "Failed to move resulting .deb" 1
 }
 

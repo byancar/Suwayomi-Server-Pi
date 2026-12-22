@@ -1,0 +1,33 @@
+name: Review upstream changes
+on:
+  push:
+    branches: [release/orangepi]
+    paths: [.github/workflows/sync-upstream.yml]
+  schedule:
+    - cron: '47 10 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency: upstream-sync
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: release/orangepi
+          fetch-depth: 0
+      - name: Fast-forward master and request review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags https://github.com/Suwayomi/Suwayomi-Server.git refs/heads/master
+          tip=$(git rev-parse FETCH_HEAD)
+          git push origin "$tip:refs/heads/master"
+          if git merge-base --is-ancestor "$tip" HEAD; then exit 0; fi
+          open=$(gh pr list --base release/orangepi --head master --state open --json number --jq 'length')
+          if [ "$open" = 0 ]; then
+            gh pr create --base release/orangepi --head master --title "Review updates from Suwayomi/Suwayomi-Server" --body "Review Orange Pi compatibility before merging. Use a merge commit to preserve upstream history."
+          fi

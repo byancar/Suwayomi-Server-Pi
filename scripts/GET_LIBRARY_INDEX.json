@@ -1,0 +1,11 @@
+{
+  "operationName": "GET_LIBRARY_INDEX",
+  "query": "query GET_LIBRARY_INDEX($order: [CategoryOrderInput!]) {\n        categories(order: $order) {\n            nodes {\n                ...CATEGORY_BASE_FIELDS\n                meta {\n                    ...CATEGORY_META_FIELDS\n                }\n            }\n        }\n        mangas(filter: { inLibrary: { equalTo: true } }) {\n            nodes {\n                id\n                categories {\n                    nodes {\n                        id\n                    }\n                }\n            }\n        }\n    }\nfragment CATEGORY_BASE_FIELDS on CategoryType {\n        id\n        name\n\n        default\n        order\n        isDefaultCategory\n    }\nfragment CATEGORY_META_FIELDS on CategoryMetaType {\n        categoryId\n        key\n        value\n    }",
+  "variables": {
+    "order": [
+      {
+        "by": "ORDER"
+      }
+    ]
+  }
+}

@@ -88,6 +88,42 @@ import kotlin.io.path.outputStream
 import kotlin.io.path.relativeTo
 import kotlin.io.path.walk
 
+internal fun differentJar(
+    installed: Path,
+    candidate: Path,
+): Boolean =
+    installed.isRegularFile() && java.nio.file.Files
+        .mismatch(installed, candidate) != -1L
+
+internal suspend fun installCandidate(
+    activate: suspend () -> Unit,
+    discard: () -> Unit,
+    retire: () -> Unit,
+) {
+    try {
+        activate()
+    } catch (failure: Throwable) {
+        runCatching(discard).exceptionOrNull()?.let(failure::addSuppressed)
+        throw failure
+    }
+    retire()
+}
+
+internal fun checkJarTarget(
+    target: Path,
+    existing: Path?,
+) {
+    check(target.toAbsolutePath().normalize() != existing?.toAbsolutePath()?.normalize()) {
+        "Extension can't be updated to the same version. Reinstall the extension instead"
+    }
+}
+
+internal fun apkVerificationFailure(cause: VerifyError): IllegalArgumentException =
+    IllegalArgumentException(
+        "The JVM rejected the converted APK. Install the matching JAR from the extension repository if available.",
+        cause,
+    )
+
 object Extension {
     private val logger = KotlinLogging.logger {}
     private val applicationDirs: ApplicationDirs by injectLazy()
@@ -315,12 +351,6 @@ object Extension {
         return getJarPath(apkName)
     }
 
-    private fun getJarPathForPkgName(pkgName: String): Path {
-        val extension = transaction { ExtensionTable.selectAll().where { ExtensionTable.pkgName eq pkgName }.first() }
-
-        return getJarPath(extension)
-    }
-
     private fun unload(
         apkName: String,
         sources: List<Long> = emptyList(),
@@ -344,30 +374,6 @@ object Extension {
         unload(apkName, sources)
     }
 
-    private fun unload(
-        pkgName: String,
-        withSources: Boolean,
-    ) {
-        val (extension, sources) =
-            transaction {
-                val extension = ExtensionTable.selectAll().where { ExtensionTable.pkgName eq pkgName }.first()
-                val sources =
-                    if (withSources) {
-                        SourceTable
-                            .selectAll()
-                            .where {
-                                SourceTable.extension eq extension[ExtensionTable.id].value
-                            }.map { it[SourceTable.id].value }
-                    } else {
-                        emptyList()
-                    }
-
-                extension to sources
-            }
-
-        unload(extension, sources)
-    }
-
     suspend fun installExtension(
         isExternal: Boolean = false,
         isUpdate: Boolean = false,
@@ -379,16 +385,22 @@ object Extension {
 
         val extension =
             transaction {
-                ExtensionTable
-                    .select(
-                        ExtensionTable.isInstalled,
-                        ExtensionTable.versionCode,
-                    ).where { ExtensionTable.pkgName eq pkgName }
-                    .firstOrNull()
+                ExtensionTable.selectAll().where { ExtensionTable.pkgName eq pkgName }.firstOrNull()
             }
 
         val isInstalled = extension?.get(ExtensionTable.isInstalled) ?: isUpdate
         val isExternalUpdate = isExternal && metadata.versionCode > (extension?.get(ExtensionTable.versionCode) ?: -1)
+
+        val previous = extension?.takeIf { it[ExtensionTable.isInstalled] }
+        val oldJarFile = previous?.let { getJarPath(it) }
+        if (previous != null && extPackage is ExtensionPackage.Jar &&
+            metadata.versionCode.toLong() == previous[ExtensionTable.versionCode]
+        ) {
+            val changed = differentJar(getJarPath(previous), extPackage.file)
+            extPackage.file.deleteIfExists()
+            if (changed) error("Another JAR has the same version but different contents. The installed JAR was preserved.")
+            error("This version is already installed.")
+        }
 
         if (isInstalled && !isExternalUpdate && !isUpdate) {
             extPackage.file.deleteExisting()
@@ -441,66 +453,71 @@ object Extension {
         logger.debug { "Main class for extension is $className" }
 
         val extensionsRoot = Path(applicationDirs.extensionsRoot)
-        val jarFile = extPackage.prepareJarAndIcons(extensionsRoot)
+        // Preparation may replace the target file. Validate the path before touching it.
+        val target = getJarPath(extPackage.getApkName())
 
-        val oldJarFile =
-            try {
-                getJarPathForPkgName(pkgName)
-            } catch (_: Exception) {
-                null
-            }
-
-        val isSameFile = jarFile.toAbsolutePath() == oldJarFile?.toAbsolutePath()
-        check(!isSameFile) { "Extension can't be updated to the same version. Reinstall the extension instead" }
-
-        return PackageTools.blockJarUsageWhile(listOfNotNull(oldJarFile, jarFile)) { loadExtensionSources ->
-            val apkName = extPackage.getApkName()
-
-            dbSuspendTransaction {
-                try {
-                    val extensionName =
-                        metadata.metaData.getString(METADATA_NAME)
-                            ?: metadata.label?.substringAfter("Tachiyomi: ")
-                            ?: throw Exception("Could not resolve extension name")
-
-                    val extensionLibVersion =
-                        metadata.metaData
-                            .getString(METADATA_EXTENSION_LIB)
-                            .takeUnless { it == "0" }
-                            ?: metadata.versionName.substringBeforeLast('.')
-
-                    val unloadOldJar = isInstalled
-                    if (unloadOldJar) {
-                        unload(pkgName = pkgName, withSources = true)
-                    }
-
-                    setupJar(
-                        extensionMainClassInstance = loadExtensionSources(jarFile, className),
-                        className = className,
-                        extensionName = extensionName,
-                        extensionLibVersion = extensionLibVersion,
-                        apkName = apkName,
-                        pkgName = pkgName,
-                        versionName = metadata.versionName,
-                        versionCode = metadata.versionCode,
-                        contentWarning = contentWarning,
-                    )
-
-                    val removeOldJarFile = oldJarFile != null && oldJarFile.exists() && !jarFile.isSameFileAs(oldJarFile)
-                    if (removeOldJarFile) {
-                        tryToDeleteFile(oldJarFile)
-                    }
-
-                    removeDeletionOnStartupRequest(jarFile)
-                } catch (e: Throwable) {
-                    unload(apkName = apkName)
-
-                    jarFile.deleteIfExists()
-
-                    throw e
+        checkJarTarget(target, oldJarFile)
+        val oldSources =
+            if (previous == null) {
+                emptyList()
+            } else {
+                transaction {
+                    SourceTable
+                        .select(SourceTable.id)
+                        .where { SourceTable.extension eq previous[ExtensionTable.id] }
+                        .map { it[SourceTable.id].value }
                 }
             }
 
+        return PackageTools.blockJarUsageWhile(listOfNotNull(oldJarFile, target)) { loadExtensionSources ->
+            val apkName = extPackage.getApkName()
+            val jarFile = extPackage.prepareJarAndIcons(extensionsRoot)
+            installCandidate(
+                activate = {
+                    dbSuspendTransaction {
+                        val extensionName =
+                            metadata.metaData.getString(METADATA_NAME)
+                                ?: metadata.label?.substringAfter("Tachiyomi: ")
+                                ?: throw Exception("Could not resolve extension name")
+
+                        val extensionLibVersion =
+                            metadata.metaData
+                                .getString(METADATA_EXTENSION_LIB)
+                                .takeUnless { it == "0" }
+                                ?: metadata.versionName.substringBeforeLast('.')
+
+                        val instance =
+                            try {
+                                loadExtensionSources(jarFile, className)
+                            } catch (e: VerifyError) {
+                                if (extPackage is ExtensionPackage.Apk) throw apkVerificationFailure(e)
+                                throw e
+                            }
+                        setupJar(
+                            extensionMainClassInstance = instance,
+                            className = className,
+                            extensionName = extensionName,
+                            extensionLibVersion = extensionLibVersion,
+                            apkName = apkName,
+                            pkgName = pkgName,
+                            versionName = metadata.versionName,
+                            versionCode = metadata.versionCode,
+                            contentWarning = contentWarning,
+                        )
+                        removeDeletionOnStartupRequest(jarFile)
+                    }
+                },
+                discard = {
+                    unload(apkName = apkName)
+                    jarFile.deleteIfExists()
+                },
+                retire = {
+                    if (previous != null && oldJarFile != null) {
+                        unload(previous, oldSources)
+                        if (oldJarFile.exists() && !jarFile.isSameFileAs(oldJarFile)) tryToDeleteFile(oldJarFile)
+                    }
+                },
+            )
             pkgName
         }
     }

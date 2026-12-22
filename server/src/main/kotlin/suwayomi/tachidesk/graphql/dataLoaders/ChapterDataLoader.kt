@@ -40,7 +40,7 @@ import suwayomi.tachidesk.manga.model.table.ChapterUserTable
 import suwayomi.tachidesk.manga.model.table.MangaTable
 import suwayomi.tachidesk.manga.model.table.getWithUserData
 import suwayomi.tachidesk.server.JavalinSetup
-import suwayomi.tachidesk.server.JavalinSetup.future
+import suwayomi.tachidesk.server.database.LibraryProbe
 import suwayomi.tachidesk.server.user.requireUser
 
 class ChapterDataLoader : KotlinDataLoader<Int, ChapterType> {
@@ -48,7 +48,7 @@ class ChapterDataLoader : KotlinDataLoader<Int, ChapterType> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, ChapterType> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -70,7 +70,7 @@ class ChaptersForMangaDataLoader : KotlinDataLoader<Int, ChapterNodeList> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, ChapterNodeList> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -92,7 +92,7 @@ class ChapterCountForMangaDataLoader : KotlinDataLoader<Int, Int> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, Int> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
                     val count = ChapterTable.id.count()
@@ -109,6 +109,7 @@ class ChapterCountForMangaDataLoader : KotlinDataLoader<Int, Int> {
 }
 
 data class MangaChapterStats(
+    val totalCount: Int,
     val unreadCount: Int,
     val downloadCount: Int,
     val bookmarkCount: Int,
@@ -119,7 +120,7 @@ class ChapterFlagCountForMangaDataLoader : KotlinDataLoader<Int, MangaChapterSta
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, MangaChapterStats> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -142,11 +143,13 @@ class ChapterFlagCountForMangaDataLoader : KotlinDataLoader<Int, MangaChapterSta
                             .Else(intLiteral(0))
                             .sum()
 
+                    val totalCount = ChapterTable.id.count()
                     val statsByMangaId =
                         ChapterTable
                             .getWithUserData(userId)
                             .select(
                                 ChapterTable.manga,
+                                totalCount,
                                 unreadCount,
                                 downloadCount,
                                 bookmarkCount,
@@ -158,6 +161,7 @@ class ChapterFlagCountForMangaDataLoader : KotlinDataLoader<Int, MangaChapterSta
 
                                 mangaId to
                                     MangaChapterStats(
+                                        totalCount = it[totalCount].toInt(),
                                         unreadCount = it[unreadCount] ?: 0,
                                         downloadCount = it[downloadCount] ?: 0,
                                         bookmarkCount = it[bookmarkCount] ?: 0,
@@ -166,6 +170,7 @@ class ChapterFlagCountForMangaDataLoader : KotlinDataLoader<Int, MangaChapterSta
 
                     ids.map {
                         statsByMangaId[it] ?: MangaChapterStats(
+                            totalCount = 0,
                             unreadCount = 0,
                             downloadCount = 0,
                             bookmarkCount = 0,
@@ -181,11 +186,10 @@ class HasDuplicateChaptersForMangaDataLoader : KotlinDataLoader<Int, Boolean> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, Boolean> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
-                    // One group per manga instead of one per (manga, chapter number): no index covers that pair,
-                    // and on H2 grouping a library's chapters by it cost about 3x as much
+                    // Keep one group per manga to avoid materializing every distinct chapter number.
                     val chapterCount = ChapterTable.id.count()
                     val distinctNumberCount = ChapterTable.chapter_number.countDistinct()
                     val mangaIdsWithDuplicates =
@@ -206,7 +210,7 @@ class LastReadChapterForMangaDataLoader : KotlinDataLoader<Int, ChapterType> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, ChapterType> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -231,7 +235,7 @@ class LatestReadChapterForMangaDataLoader : KotlinDataLoader<Int, ChapterType> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, ChapterType> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -253,7 +257,7 @@ class LatestFetchedChapterForMangaDataLoader : KotlinDataLoader<Int, ChapterType
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, ChapterType> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -275,7 +279,7 @@ class LatestUploadedChapterForMangaDataLoader : KotlinDataLoader<Int, ChapterTyp
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, ChapterType> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -297,7 +301,7 @@ class FirstUnreadChapterForMangaDataLoader : KotlinDataLoader<Int, ChapterType> 
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, ChapterType> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -319,7 +323,7 @@ class HighestNumberedChapterForMangaDataLoader : KotlinDataLoader<Int, ChapterTy
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, ChapterType> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(JavalinSetup.Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)

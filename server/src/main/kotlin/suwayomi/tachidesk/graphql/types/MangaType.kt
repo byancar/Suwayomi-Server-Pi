@@ -19,6 +19,7 @@ import suwayomi.tachidesk.graphql.server.primitives.Node
 import suwayomi.tachidesk.graphql.server.primitives.NodeList
 import suwayomi.tachidesk.graphql.server.primitives.PageInfo
 import suwayomi.tachidesk.graphql.server.primitives.getNodeListFromDataLoaders
+import suwayomi.tachidesk.graphql.server.primitives.requestsOnlyTotal
 import suwayomi.tachidesk.graphql.types.CategoryNodeList.Companion.toNodeList
 import suwayomi.tachidesk.graphql.types.ChapterNodeList.Companion.toNodeList
 import suwayomi.tachidesk.graphql.types.TrackRecordNodeList.Companion.toNodeList
@@ -52,6 +53,8 @@ class MangaType(
     @GraphQLDeprecated("Use user.inLibraryAt instead")
     val inLibraryAt: Long,
 ) : Node {
+    internal var shareChapterStats = false
+
     companion object {
         fun clearCacheFor(
             mangaIds: List<Int>,
@@ -66,7 +69,8 @@ class MangaType(
         ) {
             dataFetchingEnvironment.getDataLoader<Int, MangaType>("MangaDataLoader")?.clear(mangaId)
 
-            dataFetchingEnvironment.getDataLoader<Int, Int>("ChapterFlagCountForMangaDataLoader")?.clear(mangaId)
+            dataFetchingEnvironment.getDataLoader<Int, Int>("ChapterCountForMangaDataLoader")?.clear(mangaId)
+            dataFetchingEnvironment.getDataLoader<Int, MangaChapterStats>("ChapterFlagCountForMangaDataLoader")?.clear(mangaId)
             dataFetchingEnvironment.getDataLoader<Int, Int>("HasDuplicateChaptersForMangaDataLoader")?.clear(mangaId)
             dataFetchingEnvironment.getDataLoader<Int, ChapterType>("LastReadChapterForMangaDataLoader")?.clear(mangaId)
             dataFetchingEnvironment.getDataLoader<Int, ChapterType>("LatestReadChapterForMangaDataLoader")?.clear(mangaId)
@@ -92,7 +96,7 @@ class MangaType(
         row[MangaTable.initialized],
         row[MangaTable.artist],
         row[MangaTable.author],
-        row[MangaTable.description],
+        row.getOrNull(MangaTable.description),
         row[MangaTable.genre].toGenreList(),
         MangaStatus.valueOf(row[MangaTable.status]),
         UpdateStrategy.valueOf(row[MangaTable.updateStrategy]),
@@ -145,10 +149,20 @@ class MangaType(
     fun highestNumberedChapter(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterType?> =
         dataFetchingEnvironment.getValueFromDataLoader("HighestNumberedChapterForMangaDataLoader", id)
 
-    fun chapters(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterNodeList> =
-        dataFetchingEnvironment.getNodeListFromDataLoaders("ChaptersForMangaDataLoader", "ChapterCountForMangaDataLoader", id) {
+    fun chapters(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterNodeList> {
+        if (shareChapterStats && dataFetchingEnvironment.requestsOnlyTotal()) {
+            return dataFetchingEnvironment
+                .getValueFromDataLoader<Int, MangaChapterStats>(
+                    "ChapterFlagCountForMangaDataLoader",
+                    id,
+                ).thenApply {
+                    emptyList<ChapterType>().toNodeList().copy(totalCount = it.totalCount)
+                }
+        }
+        return dataFetchingEnvironment.getNodeListFromDataLoaders("ChaptersForMangaDataLoader", "ChapterCountForMangaDataLoader", id) {
             emptyList<ChapterType>().toNodeList().copy(totalCount = it)
         }
+    }
 
     fun age(): Long? {
         if (lastFetchedAt == null) return null

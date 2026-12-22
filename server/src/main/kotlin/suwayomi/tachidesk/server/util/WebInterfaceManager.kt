@@ -134,7 +134,7 @@ object WebInterfaceManager {
     }
 
     fun getAboutInfo(): AboutWebUI {
-        val currentVersion = getLocalVersion()
+        val currentVersion = getLocalVersion(selectedWebUIRoot())
 
         val failedToGetVersion = currentVersion == "r-1" && serverConfig.webUIEnabled.value
         if (failedToGetVersion) {
@@ -221,8 +221,18 @@ object WebInterfaceManager {
         return tempWebUIRoot
     }
 
+    private fun selectedWebUIRoot(): String {
+        if (serverConfig.webUIFlavor.value == WebUIFlavor.CUSTOM) {
+            val piRoot = System.getenv("ORANGEPI_WEBUI_DIR")?.takeIf { it.isNotBlank() }
+            if (piRoot != null && File(piRoot, "index.html").isFile && File(piRoot, "orangepi-version.txt").isFile) {
+                return piRoot
+            }
+        }
+        return applicationDirs.webUIRoot
+    }
+
     private fun createServableDirectory(): String {
-        val originalWebUIRoot = applicationDirs.webUIRoot
+        val originalWebUIRoot = selectedWebUIRoot()
         val tempWebUIRoot = applicationDirs.webUIServe
 
         File(tempWebUIRoot).deleteRecursively()
@@ -840,8 +850,13 @@ object WebInterfaceManager {
         flavor: WebUIFlavor,
         currentVersion: String = getLocalVersion(),
         raiseError: Boolean = false,
-    ): Pair<String, Boolean> =
-        try {
+    ): Pair<String, Boolean> {
+        // Custom installations are managed outside the server.
+        if (flavor == WebUIFlavor.CUSTOM) {
+            return Pair(currentVersion.ifBlank { "r-1" }, false)
+        }
+
+        return try {
             val isServedWebUIForCurrentFlavor = flavor.uiName == getServedWebUIFlavor().uiName
             val latestCompatibleVersion = getLatestCompatibleVersion(flavor)
             val isVersionUpdateAvailable = latestCompatibleVersion != currentVersion
@@ -857,4 +872,5 @@ object WebInterfaceManager {
 
             Pair("", false)
         }
+    }
 }

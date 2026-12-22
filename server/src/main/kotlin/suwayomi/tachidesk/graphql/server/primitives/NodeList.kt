@@ -40,6 +40,9 @@ abstract class Edge {
     abstract val node: Node
 }
 
+internal fun DataFetchingEnvironment.requestsOnlyTotal(): Boolean =
+    selectionSet.immediateFields.all { it.name == "totalCount" || it.name == "__typename" }
+
 // Counts the nodes with totalLoader instead of loading them when only totalCount is selected
 fun <K : Any, N : NodeList> DataFetchingEnvironment.getNodeListFromDataLoaders(
     nodesLoader: String,
@@ -47,7 +50,6 @@ fun <K : Any, N : NodeList> DataFetchingEnvironment.getNodeListFromDataLoaders(
     key: K,
     withTotal: (totalCount: Int) -> N,
 ): CompletableFuture<N> {
-    val onlyTotal = selectionSet.immediateFields.all { it.name == "totalCount" || it.name == "__typename" }
-    if (!onlyTotal) return getValueFromDataLoader<K, N>(nodesLoader, key)
+    if (!requestsOnlyTotal()) return getValueFromDataLoader<K, N>(nodesLoader, key)
     return getValueFromDataLoader<K, Int>(totalLoader, key).thenApply(withTotal)
 }

@@ -16,14 +16,14 @@ import suwayomi.tachidesk.graphql.types.ExtensionStoreType
 import suwayomi.tachidesk.graphql.types.ExtensionType
 import suwayomi.tachidesk.manga.model.table.ExtensionStoreTable
 import suwayomi.tachidesk.manga.model.table.ExtensionTable
-import suwayomi.tachidesk.server.JavalinSetup.future
+import suwayomi.tachidesk.server.database.LibraryProbe
 
 class ExtensionStoreDataLoader : KotlinDataLoader<String, ExtensionStoreType> {
     override val dataLoaderName = "ExtensionStoreDataLoader"
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<String, ExtensionStoreType> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
                     val extensionStoreByIndexUrl =
@@ -43,7 +43,7 @@ class ExtensionsForExtensionStore : KotlinDataLoader<String, ExtensionNodeList> 
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<String, ExtensionNodeList> =
         DataLoaderFactory.newDataLoader<String, ExtensionNodeList> { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
                     val extensionByIndexUrl =
@@ -63,7 +63,7 @@ class ExtensionCountForExtensionStore : KotlinDataLoader<String, Int> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<String, Int> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
                     val count = ExtensionTable.id.count()

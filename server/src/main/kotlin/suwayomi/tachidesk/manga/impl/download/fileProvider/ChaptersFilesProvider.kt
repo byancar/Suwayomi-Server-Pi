@@ -5,6 +5,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -133,6 +134,8 @@ abstract class ChaptersFilesProvider<Type : FileType>(
         val downloadCacheFolder = File(cacheChapterDir)
         downloadCacheFolder.mkdirs()
 
+        val rateKiB = System.getenv("DOWNLOAD_KIB_PER_SEC")?.toLongOrNull() ?: 0L
+        val reserveMiB = System.getenv("MIN_FREE_MIB")?.toLongOrNull() ?: 0L
         for (pageNum in 0 until pageCount) {
             var pageProgressJob: Job? = null
             val fileName = Page.getPageName(pageNum, pageCount) // might have to change this to index stored in database
@@ -145,6 +148,11 @@ abstract class ChaptersFilesProvider<Type : FileType>(
                 continue
             }
 
+            while (reserveMiB > 0 && downloadCacheFolder.usableSpace / 1_048_576 < reserveMiB) {
+                delay(30_000L)
+                step(download, false)
+            }
+            val started = System.nanoTime()
             try {
                 Page
                     .getPageImageDownload(
@@ -169,6 +177,14 @@ abstract class ChaptersFilesProvider<Type : FileType>(
             } finally {
                 // always cancel the page progress job even if it throws an exception to avoid memory leaks
                 pageProgressJob?.cancel()
+            }
+            if (rateKiB > 0) {
+                val pagePath = ImageResponse.findFileNameStartingWith(cacheChapterDir, fileName)
+                if (pagePath != null) {
+                    val elapsedMillis = (System.nanoTime() - started) / 1_000_000
+                    val targetMillis = File(pagePath).length() * 1000 / 1024 / rateKiB
+                    delay((targetMillis - elapsedMillis).coerceAtLeast(0))
+                }
             }
             // TODO: retry on error with 2,4,8 seconds of wait
             download.progress = ((pageNum + 1).toFloat()) / pageCount

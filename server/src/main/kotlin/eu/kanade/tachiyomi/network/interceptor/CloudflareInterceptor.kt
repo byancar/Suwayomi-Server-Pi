@@ -23,7 +23,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import suwayomi.tachidesk.server.serverConfig
 import suwayomi.tachidesk.server.util.buildSocksProxyUrl
@@ -54,10 +53,10 @@ class CloudflareInterceptor(
         }
 
         if (!serverConfig.flareSolverrEnabled.value) {
-            throw IOException("Cloudflare bypass currently disabled")
+            return originalResponse
         }
 
-        logger.debug { "Cloudflare anti-bot is on, CloudflareInterceptor is kicking in..." }
+        logger.debug { "Checking HTTP ${originalResponse.code} from ${originalRequest.url.host}" }
 
         val flareResponseFallback = serverConfig.flareSolverrAsResponseFallback.value
 
@@ -66,7 +65,7 @@ class CloudflareInterceptor(
             resolveCloudflare(chain, originalRequest, originalResponse, flareResponseFallback)
         } catch (e: Exception) {
             // Because OkHttp's enqueue only handles IOExceptions, wrap the exception so that we don't crash the entire app
-            throw IOException(e)
+            throw if (e is IOException) e else IOException(e)
         }
     }
 
@@ -155,27 +154,18 @@ class CloudflareInterceptor(
         originalResponse: Response,
         flareResponseFallback: Boolean,
     ): Response {
-        logger.debug { "FlareSolverr failed to detect Cloudflare challenge" }
+        logger.debug { "No challenge detected for ${originalRequest.url.host}" }
 
-        if (flareResponseFallback &&
-            flareResponse.solution.status in 200..299 &&
-            flareResponse.solution.response != null
-        ) {
-            val isImage =
-                flareResponse.solution.response.contains(CHROME_IMAGE_TEMPLATE_REGEX)
-            if (!isImage) {
-                logger.debug { "Falling back to FlareSolverr response" }
-
-                setUserAgent(flareResponse.solution.userAgent)
-
-                return originalResponse
-                    .newBuilder()
-                    .code(flareResponse.solution.status)
-                    .body(flareResponse.solution.response.toResponseBody())
-                    .build()
-            } else {
-                logger.debug { "FlareSolverr response is an image html template, not falling back" }
+        val solution = flareResponse.solution
+        checkDocumentStatus(originalResponse, solution.status, solution.headers)
+        if (flareResponseFallback) {
+            val response =
+                fallbackResponse(originalResponse, solution.status, solution.response, solution.headers)
+            if (response != null) {
+                setUserAgent(solution.userAgent)
+                return response
             }
+            logger.debug { "Skipping Chromium image preview" }
         }
 
         val request =
@@ -199,7 +189,6 @@ class CloudflareInterceptor(
     companion object {
         private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
         val COOKIE_NAMES = listOf("cf_clearance")
-        private val CHROME_IMAGE_TEMPLATE_REGEX = Regex("""<title>(.*?) \(\d+×\d+\)</title>""")
 
         // Checking the cf-mitigated header is the official way to detect a Cloudflare challenge:
         // https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/

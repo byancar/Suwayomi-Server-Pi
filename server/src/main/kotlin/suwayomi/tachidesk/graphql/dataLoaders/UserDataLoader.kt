@@ -21,7 +21,7 @@ import suwayomi.tachidesk.graphql.server.getAttribute
 import suwayomi.tachidesk.graphql.server.primitives.inIds
 import suwayomi.tachidesk.graphql.types.UserType
 import suwayomi.tachidesk.server.JavalinSetup.Attribute
-import suwayomi.tachidesk.server.JavalinSetup.future
+import suwayomi.tachidesk.server.database.LibraryProbe
 import suwayomi.tachidesk.server.user.ForbiddenException
 import suwayomi.tachidesk.server.user.UserPermission
 import suwayomi.tachidesk.server.user.UserRole
@@ -33,7 +33,7 @@ class UserDataLoader : KotlinDataLoader<Int, UserType> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, UserType> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(Attribute.TachideskUser).requireUser()
                 val canManageUsers = graphQLContext.getAttribute(Attribute.TachideskUser).hasPermission(UserPermission.MANAGE_USERS)
                 if (!canManageUsers && ids.any { it != userId }) {
@@ -58,7 +58,7 @@ class PermissionsForUserDataLoader : KotlinDataLoader<Int, List<UserPermission>>
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, List<UserPermission>> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(Attribute.TachideskUser).requireUser()
                 val canManageUsers = graphQLContext.getAttribute(Attribute.TachideskUser).hasPermission(UserPermission.MANAGE_USERS)
                 if (!canManageUsers && ids.any { it != userId }) {
@@ -96,7 +96,7 @@ class RolesForUserDataLoader : KotlinDataLoader<Int, List<UserRole>> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, List<UserRole>> =
         DataLoaderFactory.newDataLoader { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(Attribute.TachideskUser).requireUser()
                 val canManageUsers = graphQLContext.getAttribute(Attribute.TachideskUser).hasPermission(UserPermission.MANAGE_USERS)
                 if (!canManageUsers && ids.any { it != userId }) {

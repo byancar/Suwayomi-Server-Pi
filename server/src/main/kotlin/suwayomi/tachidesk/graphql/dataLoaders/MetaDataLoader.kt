@@ -23,7 +23,7 @@ import suwayomi.tachidesk.manga.model.table.ChapterMetaTable
 import suwayomi.tachidesk.manga.model.table.MangaMetaTable
 import suwayomi.tachidesk.manga.model.table.SourceMetaTable
 import suwayomi.tachidesk.server.JavalinSetup.Attribute
-import suwayomi.tachidesk.server.JavalinSetup.future
+import suwayomi.tachidesk.server.database.LibraryProbe
 import suwayomi.tachidesk.server.user.requireUser
 
 class GlobalMetaDataLoader : KotlinDataLoader<String, GlobalMetaType> {
@@ -31,7 +31,7 @@ class GlobalMetaDataLoader : KotlinDataLoader<String, GlobalMetaType> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<String, GlobalMetaType> =
         DataLoaderFactory.newDataLoader<String, GlobalMetaType> { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -52,7 +52,7 @@ class ChapterMetaDataLoader : KotlinDataLoader<Int, List<ChapterMetaType>> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, List<ChapterMetaType>> =
         DataLoaderFactory.newDataLoader<Int, List<ChapterMetaType>> { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -73,7 +73,7 @@ class MangaMetaDataLoader : KotlinDataLoader<Int, List<MangaMetaType>> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, List<MangaMetaType>> =
         DataLoaderFactory.newDataLoader<Int, List<MangaMetaType>> { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -94,7 +94,7 @@ class CategoryMetaDataLoader : KotlinDataLoader<Int, List<CategoryMetaType>> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Int, List<CategoryMetaType>> =
         DataLoaderFactory.newDataLoader<Int, List<CategoryMetaType>> { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)
@@ -115,7 +115,7 @@ class SourceMetaDataLoader : KotlinDataLoader<Long, List<SourceMetaType>> {
 
     override fun getDataLoader(graphQLContext: GraphQLContext): DataLoader<Long, List<SourceMetaType>> =
         DataLoaderFactory.newDataLoader<Long, List<SourceMetaType>> { ids ->
-            future {
+            LibraryProbe.batch(graphQLContext, dataLoaderName, ids.size) {
                 val userId = graphQLContext.getAttribute(Attribute.TachideskUser).requireUser()
                 transaction {
                     addLogger(Slf4jSqlDebugLogger)

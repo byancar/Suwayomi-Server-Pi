@@ -7,6 +7,7 @@ package suwayomi.tachidesk.manga.impl.util
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import eu.kanade.tachiyomi.source.online.generateHttpSourceId
 import eu.kanade.tachiyomi.util.lang.withIOContext
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.sync.Mutex
@@ -21,6 +22,7 @@ import suwayomi.tachidesk.manga.model.table.MangaTable
 import suwayomi.tachidesk.server.ApplicationDirs
 import uy.kohesive.injekt.injectLazy
 import xyz.nulldev.androidcompat.util.SafePath
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.Path
 import kotlin.io.path.moveTo
@@ -40,13 +42,47 @@ private fun getMangaDir(
     return "$sourceDir/$mangaDir"
 }
 
-private suspend fun getMangaDir(mangaId: Int): String =
-    suspendTransaction {
-        val mangaEntry = MangaTable.selectAll().where { MangaTable.id eq mangaId }.first()
-        val source = GetSource.getSourceOrStub(mangaEntry[MangaTable.sourceReference])
+// HttpSource names its download directory "Name (LANG)". A missing extension only gives us its ID.
+internal fun findOfflineSourceDirectory(
+    root: File,
+    mangaDir: String,
+    sourceId: Long,
+): String? {
+    val numericName = sourceId.toString()
+    if (root.resolve(numericName).resolve(mangaDir).isDirectory) return numericName
 
-        getMangaDir(mangaEntry[MangaTable.title], source.toString())
-    }
+    return root
+        .listFiles()
+        .orEmpty()
+        .singleOrNull { directory ->
+            val label = directory.name
+            val separator = label.lastIndexOf(" (")
+            if (separator <= 0 || !label.endsWith(')') || !directory.resolve(mangaDir).isDirectory) {
+                return@singleOrNull false
+            }
+            val name = label.substring(0, separator)
+            val lang = label.substring(separator + 2, label.lastIndex).lowercase()
+            // Check common extension revisions. Never infer ownership from the manga title alone.
+            (1..10).any { version -> generateHttpSourceId(name, lang, version) == sourceId }
+        }?.name
+}
+
+private suspend fun getMangaDir(mangaId: Int): String {
+    val (title, sourceId) =
+        suspendTransaction {
+            val mangaEntry = MangaTable.selectAll().where { MangaTable.id eq mangaId }.first()
+            mangaEntry[MangaTable.title] to mangaEntry[MangaTable.sourceReference]
+        }
+    val source = GetSource.getSourceOrNull(sourceId)
+    if (source != null) return getMangaDir(title, source.toString())
+
+    val mangaDir = SafePath.buildValidFilename(title)
+    val sourceDir =
+        withIOContext {
+            findOfflineSourceDirectory(File(applicationDirs.mangaDownloadsRoot), mangaDir, sourceId)
+        } ?: sourceId.toString()
+    return "$sourceDir/$mangaDir"
+}
 
 private suspend fun getChapterDir(
     mangaId: Int,

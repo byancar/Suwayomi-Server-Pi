@@ -67,7 +67,7 @@ object PackageTools {
         val reader = MultiDexFileReader.open(dexFile.readBytes())
         val handler = BaksmaliBaseDexExceptionHandler()
         Dex2jar
-            .from(reader)
+            .from(ConstructorReader(reader))
             .withExceptionHandler(handler)
             .reUseReg(false)
             .topoLogicalSort()
@@ -93,6 +93,9 @@ object PackageTools {
                 """.trimIndent()
             }
             handler.dump(errorFile, emptyArray<String>())
+            java.nio.file.Files
+                .deleteIfExists(jarFile)
+            error("DEX conversion failed. See the extension conversion report.")
         } else {
             BytecodeEditor.fixAndroidClasses(jarFile)
         }

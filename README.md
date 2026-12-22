@@ -1,3 +1,8 @@
+# Suwayomi-Server-Pi
+
+Suwayomi-Server-Pi is an independently maintained fork of [Suwayomi-Server](https://github.com/Suwayomi/Suwayomi-Server) focused on **ARM64 (AArch64)**, especially Orange Pi boards running 64-bit Linux.
+
+Suwayomi-Server-Pi complements the original Suwayomi-Server project and does not replace it. A daily workflow keeps `master` in sync with the original repository and opens a pull request to review new changes before they reach `release/orangepi`.
 
 | Build                                                                                         | Stable                                                                                                                                                                   | Preview                                                                                                                                                                                                                                           | Support Server |
 |-----------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------|
@@ -10,10 +15,13 @@
   - [Integrated clients](#integrated-clients)
   - [Other clients](#other-clients-potentially-inactive-or-abandoned)
 - [Downloading and Running the app](#downloading-and-running-the-app)
+  - [Run from source on Windows or Linux](#run-from-source-on-windows-or-linux)
   - [Using Operating System Specific Bundles](#using-operating-system-specific-bundles)
     - [Windows](#windows)
     - [macOS](#macos)
     - [GNU/Linux](#gnulinux)
+    - [Orange Pi (ARM64)](#orange-pi-arm64)
+      - [Run the Orange Pi build with Docker](#run-the-orange-pi-build-with-docker)
   - [Other methods of getting Suwayomi](#other-methods-of-getting-suwayomi)
     - [Docker](#docker)
     - [Arch Linux](#arch-linux)
@@ -88,6 +96,21 @@ These clients are built-in options, and the server can keep them automatically u
 - [Suwayomi Client for KOReader](https://github.com/LK4D4/suwayomi.koplugin): KOReader plugin; works anywhere KOReader can run (Android, Kindle, Kobo, etc.); requires access to a running server
 
 # Downloading and Running the app
+## Run from source on Windows or Linux
+
+Install Git, a JDK (Java 25 is used in CI) and GNU Make. On Windows, run `winget install --id GnuWin32.Make -e` and reopen PowerShell with `make.exe` on your PATH. On Debian or Ubuntu, install Make with `sudo apt install make`.
+
+From the repository root, run `make run`. The Makefile selects `gradlew.bat` on Windows and `./gradlew` on Linux. The first launch downloads Gradle, dependencies and the WebUI. Open [localhost:4567](http://localhost:4567) and press Ctrl+C in the terminal to stop the server.
+
+| Command | Result |
+| --- | --- |
+| `make build` | Build the JAR with the bundled WebUI in `server/build/` |
+| `make test` | Run the Gradle tests |
+| `make lint` | Check Kotlin formatting |
+| `make clean` | Remove Gradle build outputs |
+
+To run directly through the wrapper, use `.\gradlew.bat :server:downloadWebUI :server:run` in PowerShell or `./gradlew :server:downloadWebUI :server:run` on Linux.
+
 ## Using Operating System Specific Bundles
 To facilitate the use of Suwayomi we provide bundle releases that include The Java Runtime Environment, ElectronJS and the Suwayomi-Launcher.
 
@@ -125,6 +148,110 @@ Refer to the [Dockerfile](https://github.com/Suwayomi/Suwayomi-Server-docker/blo
 Note that it is required to have an X session active and available to Suwayomi (i.e. `DISPLAY` is set).
 It is not enough to have `WAYLAND_DISPLAY`, if your environment does not provide xwayland (or if you run Suwayomi as a service), you need to use a tool like [`Xvfb`](https://en.wikipedia.org/wiki/Xvfb).
 The Dockerfile linked above also does this.
+
+### Orange Pi (ARM64)
+
+The `release/orangepi` branch builds a Debian package for 64-bit Orange Pi systems, including Debian, Ubuntu, and Armbian. On the Orange Pi, run `dpkg --print-architecture` and check that it prints `arm64`.
+
+Open the latest successful [Orange Pi build](https://github.com/byancar/Suwayomi-Server-Pi/actions/workflows/release_orangepi.yml?query=branch%3Arelease%2Forangepi). In **Artifacts**, download `suwayomi-server-orangepi-arm64`, unzip it, and verify the package from the extracted directory.
+
+```bash
+sha256sum -c SHA256SUMS
+```
+
+#### Install the Debian package
+
+The package needs a Java 21 runtime available through APT, such as `openjdk-21-jre` or `zulu21-jre`. Run these commands from the directory containing the extracted `.deb`.
+
+```bash
+sudo apt update
+sudo apt install ./Suwayomi-Server-*-debian-arm64.deb
+sudo systemctl enable --now suwayomi-server
+```
+
+Open `http://<orange-pi-ip>:4567` in your browser. The service stores data in `/var/lib/suwayomi` and reads its startup options from `/etc/suwayomi/server.conf`.
+
+On the first startup after upgrading, migration M0069 builds library and chapter indexes. Allow extra startup time for large libraries. Keep a backup before upgrading. See the [performance notes](docs/memory.md#desempenho-da-biblioteca) for measurements on the Orange Pi 4 Pro.
+
+If FlareSolverr returns a browser preview for a JSON endpoint, the server validates the JSON before forwarding it. An `Invalid fallback` warning includes the host and original HTTP status. A 200 from FlareSolverr alone does not confirm that the source returned usable data.
+
+#### Orange Pi WebUI
+
+The [Pi server images](https://github.com/byancar/Suwayomi-Server-Pi/tree/release/orangepi/orangepi) include a verified build of [Suwayomi-WebUI-Pi](https://github.com/byancar/Suwayomi-WebUI-Pi) alongside the standard client. The first Pi bundle is [r3611](https://github.com/byancar/Suwayomi-WebUI-Pi/releases/tag/orangepi-eb9a52e15448). Both clients use the same server, library and accounts. The choice applies to everyone using this server.
+
+1. From the Pi server's `orangepi` directory, run `docker compose pull suwayomi` and `docker compose up -d suwayomi`. Keep the existing data mounts. If you already use a different custom client, set `ORANGEPI_WEBUI_DIR=` in your Compose `.env` before upgrading to keep using it.
+2. Open **Settings → WebUI → Flavor** (`/settings/webui`) and select **Custom**. The Pi client calls this option **Orange Pi (Custom)**. The update channel does not select the Pi client.
+3. Run `docker compose restart suwayomi` and reload the page. If needed, force a reload. Check `/orangepi-version.txt` on the same server for the WebUI commit. The first package reports `eb9a52e15448f8b4917a3170ca8b91b4baf299a0`.
+4. To switch back, select **WebUI** and restart the server. The original files stay in place. To disable the Pi override without using the app, set `ORANGEPI_WEBUI_DIR=` in `.env` and run `docker compose up -d --force-recreate suwayomi`.
+
+##### Install a specific front-end release
+
+The server image pins a tested client. The original WebUI updater is disabled in Custom mode. To use another [Pi release](https://github.com/byancar/Suwayomi-WebUI-Pi/releases), download its ZIP and checksum into a new directory. On Linux, run these commands from the Pi server's `orangepi` directory, adjusting `tag` as needed.
+
+```bash
+(
+  set -eu
+  tag=orangepi-eb9a52e15448
+  base="https://github.com/byancar/Suwayomi-WebUI-Pi/releases/download/$tag"
+  mkdir "$tag"
+  cd "$tag"
+  curl -fSL "$base/Suwayomi-WebUI-Pi.zip" -o Suwayomi-WebUI-Pi.zip
+  curl -fSL "$base/SHA256SUMS" -o SHA256SUMS
+  sha256sum -c SHA256SUMS
+  unzip -q Suwayomi-WebUI-Pi.zip -d site
+  test -s site/index.html && cat site/orangepi-version.txt
+)
+```
+
+For Docker, mount the extracted `site` directory read-only at `/opt/webUI-Pi` in the `suwayomi` service and recreate the container. For example, add `- ./orangepi-eb9a52e15448/site:/opt/webUI-Pi:ro` under `volumes`. Remove the mount and recreate to restore the pinned build. For a native Pi server, set `ORANGEPI_WEBUI_DIR` to the absolute path of `site` in the server's environment before startup. The Debian package does not include this extra client. Only use a trusted release because the client runs with access to your server session.
+
+#### Run the Orange Pi build with Docker
+
+Use the [public ARM64 images](https://github.com/byancar/Suwayomi-Server-Pi/pkgs/container/suwayomi-server-pi) on an Orange Pi 4 Pro running 64-bit Linux. Compose pulls the server and WebUI together. The Debian package is only needed for a native installation.
+
+| Image | Rolling tag | Pinned example |
+| --- | --- | --- |
+| Lite (default) | `orangepi` | `orangepi-v2.4.2518` |
+| Full with Xvfb and WebView enabled | `orangepi-full` | `orangepi-full-v2.4.2518` |
+
+Both [v2.4.2518 ARM64 builds](https://github.com/byancar/Suwayomi-Server/actions/runs/49286563505) passed the health, WebUI, metrics and shutdown checks. Test Chromium-dependent extensions on your board before relying on them.
+
+For a fresh install, run the following in Bash with Git, curl and Docker Compose v2 installed. Use the account that will own the data.
+
+```bash
+git clone --single-branch -b release/orangepi https://github.com/byancar/Suwayomi-Server-Pi.git
+cd Suwayomi-Server-Pi/orangepi
+mkdir -p data/{downloads,backups,local,tmp}
+printf 'PUID=%s\nPGID=%s\n' "$(id -u)" "$(id -g)" > .env
+docker compose up -d
+docker compose ps
+curl --retry 30 --retry-delay 3 --retry-connrefused -fsS http://localhost:4567/health
+```
+
+Open `http://<orange-pi-ip>:4567` on your LAN. Use `docker compose logs -f suwayomi` to inspect startup. To reuse an existing installation, stop it, back up its data and set `DATA_DIR`, `DOWNLOADS_DIR`, `BACKUPS_DIR` and `LOCAL_DIR` in `.env` to the existing absolute paths before starting Compose. Create each directory with write access for the configured UID and GID.
+
+| PROFILE | Java heap | Parallel sources | Suggested MEM_LIMIT |
+| --- | ---: | ---: | ---: |
+| lite (default) | 384 MiB | 1 | 900m |
+| balanced | 768 MiB | 2 | 1600m |
+| performance | 1536 MiB | 4 | 3g |
+
+Set both `PROFILE` and `MEM_LIMIT` in `.env`. These are starting points for testing. `PROFILE=auto` chooses at startup based on available RAM and the cgroup v2 memory limit. Use `JAVA_HEAP`, `MAX_SOURCES`, `CPUS` and `PORT` for individual overrides. The optional `TAG=orangepi-full` image includes Xvfb and enables WebView. Allow extra RAM for Chromium and check your extensions on ARM64.
+
+- At startup, `THUMBNAIL_DAYS=14` and `THUMBNAIL_MIB=128` remove old temporary thumbnails and clear that cache if it still exceeds the size budget.
+- `MIN_FREE_MIB=512` pauses new chapters on low download space and checks temporary storage between pages. Work resumes when space becomes available.
+- `DOWNLOAD_KIB_PER_SEC=0` disables pacing. A positive value spaces out pages per source based on their saved size. Individual requests can burst above that rate.
+- `BACKUP_DAYS=1` and `BACKUP_RETENTION=14` schedule daily application backups with two weeks of retention. Copy backups off the device. Restore them through the WebUI and back up downloaded files separately.
+- `ORANGEPI_METRICS=true` enables Prometheus text at `/metrics` with heap, free space and thermal zone 0 when readable. Use the same access controls as the WebUI.
+- H2 is the default. For a fresh PostgreSQL installation, set a strong `POSTGRES_PASSWORD` in `.env` and use `docker compose -f compose.yaml -f compose.postgres.yaml up -d`. Keep both file arguments for future Compose commands. Switching databases requires a backup and restore.
+
+To pin a tested release, add `TAG=orangepi-v2.4.2518` to `.env`. To follow a rolling tag, use `TAG=orangepi` or `TAG=orangepi-full`. Apply changes with `docker compose pull && docker compose up -d`. For a specific image, set `TAG=orangepi-<full-commit-sha>` or `TAG=orangepi-full-<full-commit-sha>` and recreate the container. Back up the database before upgrading in case a migration requires restoring it on rollback.
+
+#### Recover a locked Chromium profile
+
+Full holds an exclusive filesystem lock on the data directory for the server lifetime. Use one instance per data directory on storage that supports `flock`. After a container replacement, startup removes stale Chromium links only when the lock target matches the recorded previous owner.
+
+If startup reports an unknown owner, stop Suwayomi and verify that no other container, host or Chromium process uses the profile. Back up `data/cache/kcef` with symlinks preserved. Move only the `SingletonLock`, `SingletonCookie` and `SingletonSocket` symlinks to a separate backup directory, then start the service and open a WebView. Substitute your configured data directory for `data`. If another instance holds the filesystem lock, stop that instance before retrying.
 
 ## Other methods of getting Suwayomi
 ### Docker
@@ -230,7 +357,7 @@ This project is a spiritual successor of [TachiWeb-Server](https://github.com/Ta
 
 The `AndroidCompat` module was originally developed by [@null-dev](https://github.com/null-dev) for [TachiWeb-Server](https://github.com/Tachiweb/TachiWeb-server) and is licensed under `Apache License Version 2.0` and `Copyright 2019 Andy Bao and contributors`.
 
-Parts of [Mihon (Tachiyomi)](https://github.com/mihonapp/mihon) is adopted into this codebase, also licensed under `Apache License Version 2.0` and `Copyright 2015 Javier Tomás`.
+Parts of [Mihon (Tachiyomi)](https://github.com/mihonapp/mihon) is adopted into this codebase, also licensed under `Apache License Version 2.0` and `Copyright 2015 Javier TomÃ¡s`.
 
 You can obtain a copy of `Apache License Version 2.0` from  http://www.apache.org/licenses/LICENSE-2.0
 

@@ -179,6 +179,38 @@ class MangaQueryTest : GraphQLTest() {
         assertEquals(2, response.dataPath("mangas", "totalCount"))
     }
 
+    @Test
+    fun libraryTotalsRespectSelectionAndOptionalUserRows() {
+        createLibraryManga("Alpha")
+        createLibraryManga("Beta")
+        transaction {
+            MangaTable.insert {
+                it[title] = "Outside"
+                it[url] = "Outside"
+                it[sourceReference] = 1
+            }
+        }
+        val response =
+            graphql(
+                """
+                query {
+                    count: mangas(first: 1, filter: {inLibrary: {equalTo: true}}) { totalCount }
+                    page: mangas(first: 1, condition: {inLibrary: true}) { totalCount nodes { id } pageInfo { hasNextPage } }
+                    subset: mangas(filter: {inLibrary: {equalTo: true}, title: {equalTo: "Alpha"}}) { totalCount }
+                    union: mangas(filter: {inLibrary: {equalTo: true}, or: [{title: {equalTo: "Outside"}}]}) { totalCount }
+                    outside: mangas(condition: {inLibrary: false}) { totalCount }
+                }
+                """.trimIndent(),
+            )
+        response.assertNoErrors()
+        assertEquals(2, response.dataPath("count", "totalCount"))
+        assertEquals(2, response.dataPath("page", "totalCount"))
+        assertEquals(true, response.dataPath("page", "pageInfo", "hasNextPage"))
+        assertEquals(1, response.dataPath("subset", "totalCount"))
+        assertEquals(3, response.dataPath("union", "totalCount"))
+        assertEquals(1, response.dataPath("outside", "totalCount"))
+    }
+
     @AfterEach
     internal fun tearDown() {
         clearTables(

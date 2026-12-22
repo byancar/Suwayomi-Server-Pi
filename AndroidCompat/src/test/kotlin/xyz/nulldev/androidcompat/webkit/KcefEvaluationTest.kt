@@ -5,6 +5,16 @@ import kotlin.test.assertEquals
 
 class KcefEvaluationTest {
     @Test
+    fun dataPagesPreserveUnicodeWithOneUtf8Marker() {
+        val html = "<p>ação 日本語 中文 📚</p>"
+        for (text in listOf(html, "\uFEFF$html")) {
+            val bytes = utf8Document(text)
+            assertEquals(listOf(239, 187, 191), bytes.take(3).map { it.toInt() and 255 })
+            assertEquals(html, bytes.decodeToString(startIndex = 3))
+        }
+    }
+
+    @Test
     fun completionValuesAreJsonEncodedLikeAndroid() {
         assertEquals("\"a\\\"b\"", androidEvaluationResult("""{"result":{"type":"string","value":"a\"b"}}"""))
         assertEquals("{\"page\":[1,2]}", androidEvaluationResult("""{"result":{"type":"object","value":{"page":[1,2]}}}"""))

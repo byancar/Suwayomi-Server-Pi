@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -40,6 +41,10 @@ import suwayomi.tachidesk.manga.impl.download.model.DownloadUpdateType.PROGRESS
 import suwayomi.tachidesk.manga.impl.download.model.DownloadUpdateType.STOPPED
 import suwayomi.tachidesk.manga.model.table.ChapterTable
 import suwayomi.tachidesk.manga.model.table.ChapterUserTable
+import suwayomi.tachidesk.server.ApplicationDirs
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
 class Downloader(
@@ -163,6 +168,13 @@ class Downloader(
             if (download.state == Finished) {
                 finishDownload(downloadLogger, download)
                 break
+            }
+
+            val minimumFreeMiB = System.getenv("MIN_FREE_MIB")?.toLongOrNull() ?: 0L
+            if (minimumFreeMiB > 0 && File(Injekt.get<ApplicationDirs>().downloadsRoot).usableSpace / 1_048_576 < minimumFreeMiB) {
+                downloadLogger.warn { "Low disk space, waiting before downloading the next chapter" }
+                delay(60_000L)
+                continue
             }
 
             try {

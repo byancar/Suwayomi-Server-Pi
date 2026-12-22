@@ -31,13 +31,21 @@ object BytecodeEditor {
      */
     fun fixAndroidClasses(jarFile: Path) {
         FileSystems.newFileSystem(jarFile, null as ClassLoader?)?.use {
+            val root = it.getPath("/")
+            val parents = mutableMapOf<String, String>()
+            Files.walk(root).use { paths ->
+                paths.filter { path -> path.toString().endsWith(".class") }.forEach { path ->
+                    val reader = ClassReader(Files.readAllBytes(path))
+                    reader.superName?.let { parent -> parents[reader.className] = parent }
+                }
+            }
             Files
-                .walk(it.getPath("/"))
+                .walk(root)
                 .asSequence()
                 .filterNotNull()
                 .filterNot(Files::isDirectory)
                 .mapNotNull(::getClassBytes)
-                .map(::transform)
+                .map { pair -> transform(pair, parents) }
                 .forEach(::write)
         }
     }
@@ -129,10 +137,37 @@ object BytecodeEditor {
      *
      * @return [ByteArray] with modified bytecode
      */
-    private fun transform(pair: Pair<Path, ByteArray>): Pair<Path, ByteArray> {
+    private fun transform(
+        pair: Pair<Path, ByteArray>,
+        parents: Map<String, String>,
+    ): Pair<Path, ByteArray> {
         // Read the class and prepare to modify it
         val cr = ClassReader(pair.second)
-        val cw = ClassWriter(cr, 0)
+        // dex2jar cannot resolve application-local sibling classes when computing
+        // frames. Merge them at their actual common parent instead of Object.
+        val cw =
+            object : ClassWriter(ClassWriter.COMPUTE_FRAMES) {
+                private fun lineage(type: String): Set<String> {
+                    val result = linkedSetOf<String>()
+                    var current = type
+                    while (result.add(current)) current = parents[current] ?: break
+                    return result
+                }
+
+                override fun getCommonSuperClass(
+                    type1: String,
+                    type2: String,
+                ): String {
+                    val first = lineage(type1)
+                    val second = lineage(type2)
+                    first.firstOrNull { it in second }?.let { return it }
+                    return try {
+                        super.getCommonSuperClass(first.last(), second.last())
+                    } catch (_: TypeNotPresentException) {
+                        "java/lang/Object"
+                    }
+                }
+            }
         // Modify the class
         cr.accept(
             object : ClassVisitor(Opcodes.ASM5, cw) {

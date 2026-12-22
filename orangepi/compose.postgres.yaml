@@ -1,0 +1,24 @@
+services:
+  suwayomi:
+    environment:
+      DATABASE_URL: postgresql://db:5432/suwayomi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: suwayomi
+      POSTGRES_DB: suwayomi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "suwayomi"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+volumes:
+  postgres:

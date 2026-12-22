@@ -1,0 +1,216 @@
+name: Package Suwayomi for Orange Pi
+
+on:
+  workflow_dispatch:
+  push:
+    paths-ignore:
+      - .github/workflows/sync-upstream.yml
+      - .github/workflows/release_orangepi.yml
+    branches:
+      - release/orangepi
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    name: Build Debian ARM64 package
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@v5
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          java-version: '25'
+          distribution: zulu
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Configure Gradle
+        run: |
+          mkdir -p ~/.gradle
+          cp .github/runner-files/ci-gradle.properties ~/.gradle/gradle.properties
+
+      - name: Build server with WebUI
+        env:
+          ProductBuildType: Stable
+        run: make build
+
+      - name: Derive Orange Pi tag from the JAR
+        id: version
+        run: |
+          jar=$(basename server/build/Suwayomi-Server-*.jar .jar)
+          version=${jar#Suwayomi-Server-}
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$version-orangepi" >> "$GITHUB_OUTPUT"
+
+      - name: Check offline source resolution
+        run: ./gradlew :server:test --tests suwayomi.tachidesk.OfflineSourceDirectoryTest --tests eu.kanade.tachiyomi.network.interceptor.FallbackResponseTest --stacktrace
+
+      - name: Install Debian packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential debhelper dh-exec
+
+      - name: Build and verify package
+        env:
+          CI: 'false'
+          LC_ALL: C
+        run: |
+          mkdir -p dist
+          scripts/bundler.sh -o dist debian-arm64
+          packages=(dist/*.deb)
+          test "${#packages[@]}" -eq 1
+          package="${packages[0]}"
+          test "$(dpkg-deb -f "$package" Architecture)" = arm64
+          dpkg-deb -x "$package" "$RUNNER_TEMP/orangepi-package"
+          readelf -h "$RUNNER_TEMP/orangepi-package/usr/share/java/suwayomi-server/bin/catch_abort.so" \
+            | grep -Eq 'Machine:[[:space:]]+AArch64$'
+          cd dist
+          sha256sum -- *.deb > SHA256SUMS
+
+      - name: Upload Orange Pi package
+        uses: actions/upload-artifact@v7
+        with:
+          name: suwayomi-server-orangepi-arm64
+          path: |
+            dist/*.deb
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Prepare Docker build context
+        run: |
+          mkdir -p image/server/build image/orangepi
+          cp server/build/Suwayomi-Server-*.jar image/server/build/
+          cp orangepi/Dockerfile orangepi/start.sh orangepi/test-profile.sh orangepi/webview.mjs image/orangepi/
+          base=https://github.com/byancar/Suwayomi-WebUI-Pi/releases/download/orangepi-737f9d755cf3
+          curl -fsSL --retry 3 "$base/Suwayomi-WebUI-Pi.zip" -o pi.zip
+          echo "10c970b23967b1a5210f82a240fa80d2e930160180fab8d3f5f40433e5faa3ce  pi.zip" | sha256sum -c -
+          unzip -q pi.zip -d image/orangepi/webUI-Pi
+          test -s image/orangepi/webUI-Pi/index.html
+          grep -qx 737f9d755cf3e68f8b77f28e6a75727d94328a6e image/orangepi/webUI-Pi/orangepi-version.txt
+          tar -czf image.tar.gz -C image .
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orangepi-image-input
+          path: image.tar.gz
+          retention-days: 1
+
+  docker:
+    needs: package
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [lite, full]
+    env:
+      IMAGE: ghcr.io/byancar/suwayomi-server-pi
+      TAG: ${{ matrix.variant == 'lite' && 'orangepi' || 'orangepi-full' }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: orangepi-image-input
+      - name: Build Docker image
+        run: |
+          tar -xzf image.tar.gz
+          docker build -f orangepi/Dockerfile --build-arg WEBVIEW=${{ matrix.variant == 'full' }} \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:$TAG-$GITHUB_SHA" .
+      - name: Start server and check health
+        run: |
+          docker run --init -d --name suwa -e ORANGEPI_METRICS=true -p 127.0.0.1:4567:4567 "$IMAGE:$TAG-$GITHUB_SHA"
+          trap 'docker logs suwa' EXIT
+          for attempt in {1..60}; do
+            if curl -fsS http://localhost:4567/health | grep -qx OK; then exit 0; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' suwa)" != true ]; then
+              docker logs suwa 2>&1 | grep -Ei 'exception|error|fatal|failed' | tail -5 | sed 's/^/::error::/' || true
+              exit 1
+            fi
+            sleep 3
+          done
+          exit 1
+      - name: Wait for bundled WebUI
+        run: |
+          for attempt in {1..60}; do
+            if curl --max-time 5 -fsSL http://127.0.0.1:4567/ -o /tmp/suwa-index.html && grep -qi '<html' /tmp/suwa-index.html; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::WebUI did not serve HTML after startup"
+          docker logs suwa
+          exit 1
+      - name: Verify metrics
+        run: |
+          curl -fsS http://127.0.0.1:4567/metrics -o /tmp/suwa-metrics
+          grep '^suwayomi_heap_max_bytes ' /tmp/suwa-metrics
+      - name: Stop server
+        run: docker stop -t 60 suwa
+      - uses: actions/setup-node@v6
+        if: matrix.variant == 'full'
+        with:
+          node-version: '22'
+      - name: Exercise WebView across container replacements
+        if: matrix.variant == 'full'
+        run: bash orangepi/test-profile.sh "$IMAGE:$TAG-$GITHUB_SHA"
+      - name: Verify the Orange Pi client in Custom mode
+        run: |
+          docker run --init -d --name pi-ui -p 127.0.0.1:4568:4567 -e JAVA_TOOL_OPTIONS=-Dsuwayomi.tachidesk.config.server.webUIFlavor=CUSTOM "$IMAGE:$TAG-$GITHUB_SHA"
+          trap 'docker logs pi-ui; docker stop pi-ui' EXIT
+          for attempt in {1..60}; do
+            if curl -fsS http://127.0.0.1:4568/orangepi-version.txt | grep -qx 737f9d755cf3e68f8b77f28e6a75727d94328a6e; then
+              curl -fsS http://127.0.0.1:4568/ -o /tmp/pi-index.html
+              grep -q 'Orange Pi' /tmp/pi-index.html
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Publish verified image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          jar=$(basename server/build/Suwayomi-Server-*.jar .jar)
+          version=${jar#Suwayomi-Server-}
+          docker tag "$IMAGE:$TAG-$GITHUB_SHA" "$IMAGE:$TAG-$version"
+          docker push "$IMAGE:$TAG-$version"
+          docker push "$IMAGE:$TAG-$GITHUB_SHA"
+          docker tag "$IMAGE:$TAG-$GITHUB_SHA" "$IMAGE:$TAG"
+          docker push "$IMAGE:$TAG"
+
+  tag:
+    name: Tag Orange Pi release
+    needs: [package, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Push release tag
+        env:
+          TAG: ${{ needs.package.outputs.tag }}
+        run: |
+          [[ "$TAG" == v*-orangepi ]]
+          git push origin "$GITHUB_SHA:refs/tags/$TAG"
