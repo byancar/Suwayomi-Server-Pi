@@ -10,6 +10,11 @@ package suwayomi.tachidesk.graphql.types
 import com.expediagroup.graphql.generator.annotations.GraphQLDeprecated
 import com.expediagroup.graphql.server.extensions.getValueFromDataLoader
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import graphql.language.Field
+import graphql.language.FragmentDefinition
+import graphql.language.FragmentSpread
+import graphql.language.InlineFragment
+import graphql.language.SelectionSet
 import graphql.schema.DataFetchingEnvironment
 import org.jetbrains.exposed.v1.core.ResultRow
 import suwayomi.tachidesk.graphql.dataLoaders.MangaChapterStats
@@ -53,8 +58,6 @@ class MangaType(
     @GraphQLDeprecated("Use user.inLibraryAt instead")
     val inLibraryAt: Long,
 ) : Node {
-    internal var shareChapterStats = false
-
     companion object {
         fun clearCacheFor(
             mangaIds: List<Int>,
@@ -150,7 +153,7 @@ class MangaType(
         dataFetchingEnvironment.getValueFromDataLoader("HighestNumberedChapterForMangaDataLoader", id)
 
     fun chapters(dataFetchingEnvironment: DataFetchingEnvironment): CompletableFuture<ChapterNodeList> {
-        if (shareChapterStats && dataFetchingEnvironment.requestsOnlyTotal()) {
+        if (dataFetchingEnvironment.requestsOnlyTotal() && dataFetchingEnvironment.requestsMangaChapterStats()) {
             return dataFetchingEnvironment
                 .getValueFromDataLoader<Int, MangaChapterStats>(
                     "ChapterFlagCountForMangaDataLoader",
@@ -198,6 +201,49 @@ class MangaType(
             inLibraryAt = inLibraryAt,
         )
 }
+
+private val mangaChapterStatsFields = setOf("unreadCount", "downloadCount", "bookmarkCount")
+
+/**
+ * Whether the selection that produced this [MangaType] also requests the per-user chapter
+ * statistics. Those statistics are computed by the same aggregate that carries the chapter count,
+ * so a selection of only `chapters { totalCount }` can reuse it instead of running a second
+ * aggregate. Looking at the selection where this object appears works for objects loaded by
+ * [suwayomi.tachidesk.graphql.dataLoaders.MangaDataLoader] (including a chapter's `manga` field
+ * in Updates), fragments, inline fragments and aliases. The cheaper chapter count loader is kept
+ * when the statistics are not part of the selection.
+ */
+internal fun DataFetchingEnvironment.requestsMangaChapterStats(): Boolean =
+    executionStepInfo.parent?.field?.fields?.any { field ->
+        field.selectionSet?.containsAnyField(mangaChapterStatsFields, fragmentsByName) == true
+    } == true
+
+private fun SelectionSet.containsAnyField(
+    names: Set<String>,
+    fragments: Map<String, FragmentDefinition>,
+    visitedFragments: MutableSet<String> = mutableSetOf(),
+): Boolean =
+    selections.any { selection ->
+        when (selection) {
+            is Field -> {
+                selection.name in names || selection.selectionSet?.containsAnyField(names, fragments, visitedFragments) == true
+            }
+
+            is InlineFragment -> {
+                selection.selectionSet.containsAnyField(names, fragments, visitedFragments)
+            }
+
+            is FragmentSpread -> {
+                selection.name !in visitedFragments &&
+                    visitedFragments.add(selection.name) &&
+                    fragments[selection.name]?.selectionSet?.containsAnyField(names, fragments, visitedFragments) == true
+            }
+
+            else -> {
+                false
+            }
+        }
+    }
 
 data class MangaNodeList(
     override val nodes: List<MangaType>,

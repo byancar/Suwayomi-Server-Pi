@@ -375,15 +375,7 @@ class MangaQuery {
 
         val getAsCursor: (MangaType) -> Cursor = (order?.firstOrNull()?.by ?: MangaOrderBy.ID)::asCursor
 
-        // Reuse the per-user aggregate only when this selection already needs it.
-        val selection = dataFetchingEnvironment.selectionSet
-        val shareStats =
-            listOf("unreadCount", "downloadCount", "bookmarkCount").any {
-                listOf("nodes", "edges/node").any { path ->
-                    selection.contains("$path/$it") || selection.contains("$path/user/$it")
-                }
-            }
-        val resultsAsType = queryResults.results.map { row -> MangaType(row).apply { shareChapterStats = shareStats } }
+        val resultsAsType = queryResults.results.map { MangaType(it) }
 
         return MangaNodeList(
             resultsAsType,
