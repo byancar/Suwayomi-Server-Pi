@@ -18,6 +18,8 @@ A push to the release branch triggers a build using the full Git history and JDK
 
 After both images are published, CI tags the release commit as `v2.4.N-orangepi`. The suffix keeps Git tags separate from upstream releases.
 
+The Node.js LTS version used by the full-image WebView test lives in `.nvmrc`, and the release workflow reads it with `node-version-file`. The Node.js pin is fork-specific: upstream syncs must not overwrite `.nvmrc` or this workflow setting. Update both together only as a deliberate maintenance change.
+
 Only `CI Pull Request`, `Review upstream changes`, and `Package Suwayomi for Orange Pi` are active in this fork. The upstream `CI build` and `GitHub Wiki upload` workflows are disabled in the repository's Actions settings: syncing the upstream `master` mirror must not publish upstream preview artifacts or wiki pages. `Review upstream changes` runs weekly, on Mondays at 10:47 UTC, and has no push or manual trigger. The scheduled sync pushes that mirror with `GITHUB_TOKEN`, which does not trigger other workflows; do not push the mirror manually with a personal credential.
 
 Upstream publishes `com.github.Suwayomi:android-jar:1.0.0` from its mutable `android-jar` branch without bumping the version. `build.gradle.kts` pins that Maven repository to commit `adb5578fe47f7098b861386635b53e5dec32ea46`, which matches the merged AndroidCompat sources and avoids Gradle reusing a stale cached jar. Move the pin forward with future AndroidCompat syncs.

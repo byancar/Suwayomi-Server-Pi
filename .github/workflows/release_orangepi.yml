@@ -170,7 +170,7 @@ jobs:
       - uses: actions/setup-node@v6
         if: matrix.variant == 'full'
         with:
-          node-version: '22'
+          node-version-file: '.nvmrc'
       - name: Exercise WebView across container replacements
         if: matrix.variant == 'full'
         run: bash orangepi/test-profile.sh "$IMAGE:$TAG-$GITHUB_SHA"
