@@ -97,6 +97,7 @@ jobs:
       - name: Prepare Docker build context
         run: |
           mkdir -p image/server/build image/orangepi
+          cp .nvmrc image/.nvmrc
           cp server/build/Suwayomi-Server-*.jar image/server/build/
           cp orangepi/Dockerfile orangepi/start.sh orangepi/test-profile.sh orangepi/webview.mjs image/orangepi/
           base=https://github.com/byancar/Suwayomi-WebUI-Pi/releases/download/orangepi-737f9d755cf3
