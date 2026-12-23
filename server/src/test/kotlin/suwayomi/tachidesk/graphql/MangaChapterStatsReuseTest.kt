@@ -66,7 +66,9 @@ class MangaChapterStatsReuseTest : GraphQLTest() {
                 exposedLogger.detachAppender(appender)
             }
         response.assertNoErrors()
-        return response to appender.list.map { it.formattedMessage }.distinct()
+        // H2 keeps identifiers upper case while PostgreSQL reports them lower case. These tests
+        // only match statements, so normalise the messages before checking them.
+        return response to appender.list.map { it.formattedMessage.uppercase() }.distinct()
     }
 
     private fun List<String>.statisticsAggregates(): List<String> =

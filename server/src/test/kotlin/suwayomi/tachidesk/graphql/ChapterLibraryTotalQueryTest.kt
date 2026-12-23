@@ -66,8 +66,9 @@ class ChapterLibraryTotalQueryTest : GraphQLTest() {
             }
         response.assertNoErrors()
         // Exposed's SQL debug logger and the SQL logger added by data loaders can report the
-        // same statement twice. Count distinct statements.
-        return response to appender.list.map { it.formattedMessage }.distinct()
+        // same statement twice. Count distinct statements. PostgreSQL reports identifiers in
+        // lower case while H2 keeps their case, so normalise before matching the SQL below.
+        return response to appender.list.map { it.formattedMessage.uppercase() }.distinct()
     }
 
     private fun totalFor(
