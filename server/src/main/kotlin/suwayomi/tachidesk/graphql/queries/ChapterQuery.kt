@@ -14,7 +14,10 @@ import graphql.schema.DataFetchingEnvironment
 import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greater
+import org.jetbrains.exposed.v1.core.innerJoin
 import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -246,13 +249,24 @@ class ChapterQuery {
                 val deprecatedSort = listOfNotNull(orderBy?.let { ChapterOrder(orderBy, orderByType) })
                 val actualSort = (order.orEmpty() + deprecatedSort + baseSort)
 
+                val paginationNeeds = PaginationNeeds.of(dataFetchingEnvironment)
+                // The library-only Updates filter matches every chapter of the user's
+                // library titles. Counting through MANGAUSER avoids the general query's
+                // extra joins and chapter-user aggregation; other filters keep that path.
+                val libraryTotal =
+                    if (paginationNeeds.total && condition == null && filter == libraryOnlyFilter) {
+                        countChaptersInLibrary(userId)
+                    } else {
+                        null
+                    }
+
                 val (total, firstResult, lastResult) =
                     res.applySortAndGetPaginationInfo(
                         actualSort,
                         before,
                         last,
                         ChapterTable.id,
-                        PaginationNeeds.of(dataFetchingEnvironment),
+                        if (libraryTotal == null) paginationNeeds else paginationNeeds.copy(total = false),
                     )
 
                 res.applyBeforeAfter(
@@ -268,7 +282,7 @@ class ChapterQuery {
                     res.limit(last)
                 }
 
-                QueryResults(total, firstResult, lastResult, res.toList())
+                QueryResults(libraryTotal ?: total, firstResult, lastResult, res.toList())
             }
 
         val getAsCursor: (ChapterType) -> Cursor = (order?.firstOrNull()?.by ?: ChapterOrderBy.ID)::asCursor
@@ -304,5 +318,16 @@ class ChapterQuery {
                 ),
             totalCount = queryResults.total.toInt(),
         )
+    }
+
+    private fun countChaptersInLibrary(userId: Int): Long =
+        MangaUserTable
+            .innerJoin(ChapterTable, { MangaUserTable.manga }, { ChapterTable.manga })
+            .selectAll()
+            .where { (MangaUserTable.user eq userId) and (MangaUserTable.inLibrary eq true) }
+            .count()
+
+    private companion object {
+        val libraryOnlyFilter = ChapterFilter(inLibrary = BooleanFilter(equalTo = true))
     }
 }
