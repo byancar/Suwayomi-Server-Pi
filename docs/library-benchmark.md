@@ -62,3 +62,16 @@ The `compareChapterCountWithJdbc` test alternates Exposed and parameterized JDBC
 With headless Edge on Windows, a local WebUI-Pi build and the replica API reached through an SSH tunnel on an internal network, the first card became actionable after 16,222, 5,727 and 4,193 ms. Each run used a new browser context and the same JVM. Timings include the tunnel and Playwright routing overhead. The API ran with `webUIEnabled=false`. The replica had no external network access, installed extensions or controlled content servers. Tests with real downloads and source updates remain pending.
 
 Repeat with instrumentation disabled to quantify JDBC proxy and JFR overhead. Keep JFR recordings, user data and full logs private.
+
+## December 23, 2026 follow-up: server query reuse
+
+This branch starts from `release/orangepi` at `e330e888` (`v2.4.2585-orangepi`), which already includes the server update evaluated in the follow-up study with H2 2.5.252. No version bump or migration was added.
+
+Two server-side refinements from the follow-up recommendations were implemented:
+
+- **Library-only chapter total.** [ChapterQuery.chapters](../server/src/main/kotlin/suwayomi/tachidesk/graphql/queries/ChapterQuery.kt) now counts `MANGAUSER` joined to `CHAPTER` for `user_id` with `in_library = true` when the caller selects `totalCount`, passes no `condition` and uses only `filter: { inLibrary: { equalTo: true } }`. Other filters, ordering, cursors, page bounds and node loading keep the existing query path. This targets Updates while a client still requests `totalCount`.
+- **Shared per-manga aggregate.** [MangaType.chapters](../server/src/main/kotlin/suwayomi/tachidesk/graphql/types/MangaType.kt) now decides whether the selection surrounding the manga requests the per-user chapter statistics by inspecting that selection, including fragments, inline fragments and aliases. When it does, a `chapters { totalCount }` selection reuses `ChapterFlagCountForMangaDataLoader` instead of running `ChapterCountForMangaDataLoader`. This covers the nested `manga` of Updates loaded by `MangaDataLoader`; a selection with only the chapter count keeps the cheaper count loader.
+
+`ChapterLibraryTotalQueryTest` and `MangaChapterStatsReuseTest` cover per-user isolation, general filters, the 0/149/150/151/450 chapter boundaries, fragments and aliases, top-level lists and the count-only path.
+
+The WebUI changes recommended separately (the Updates operation without `totalCount` and lazy Library chapter selectors) belong in `Suwayomi-WebUI-Pi` and are not part of this repository. This branch adds no index or cache migration. Warm-replica acceptance thresholds and cold-start checks still need a run on the NAS copy.
